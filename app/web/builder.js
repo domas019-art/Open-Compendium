@@ -13,10 +13,10 @@ const SECTIONS=[['start','Start'],['build','Build'],['shop','Shop'],['manage','M
 const STEPS=[['class','Class'],['race','Race'],['background','Background'],['abilities','Ability Scores'],['skills','Skills'],['powers','Powers'],['feats','Feats']];
 const STEP_HAS_SHOWALL=new Set(['class','race','background','skills','powers','feats']);
 // where each kind of choice is shown
-const TYPE_STEP={'CountsAsRace':'race','Paragon Path':'class','Epic Destiny':'class','Class':'class','Build':'class','Deity':'class','Theme':'background','Race':'race','Race Ability Bonus':'abilities','Language':'race',
+const TYPE_STEP={'CountsAsRace':'race','Paragon Path':'class','Epic Destiny':'class','Class':'class','Hybrid Class':'class','Build':'class','Deity':'class','Theme':'background','Race':'race','Race Ability Bonus':'abilities','Language':'race',
   'Background':'background','Background Choice':'background','Gender':'background','Alignment':'background','Skill Training':'skills','Power':'powers','Feat':'feats'};
 // for other choices, look at what they came from
-const OWNER_STEP={'Feat':'feats','Power':'powers','Race':'race','Racial Trait':'race','Class':'class','Class Feature':'class','Build':'class','Theme':'background','Background':'background','Background Choice':'background','Deity':'class'};
+const OWNER_STEP={'Feat':'feats','Power':'powers','Race':'race','Racial Trait':'race','Class':'class','Hybrid Class':'class','Class Feature':'class','Build':'class','Theme':'background','Background':'background','Background Choice':'background','Deity':'class'};
 const TYPE_ORDER=['Class','Hybrid Class','Build','Class Feature','Paragon Path','Epic Destiny','Deity','Race','Race Ability Bonus','Racial Trait','Language','Theme','Background','Background Choice','Gender','Alignment'];
 const INLINE_TYPES=new Set(['Race Ability Bonus','Language','Skill Training','Gender','Alignment','Background Choice']);
 const isInline=t=>INLINE_TYPES.has(t) || /^Ability Increase/.test(t);
@@ -93,6 +93,9 @@ const Builder={
     c.campaign ||= lastCampaign();
     c.campaign.books=newBookNames(c.campaign.books);
     if(!c.details){ c.details={inherent: c.campaign.inherent!==undefined ? !!c.campaign.inherent : true}; }
+    // quantities count pieces now (2 sunrods, 30 arrows), not the bundles the library sells them in: older characters
+    // (and ones from the original builder) are converted once
+    if(!c.pieces && RULES.db){ for(const it of c.items){ const b=RULES.db.els[it.ids?.[0]]; if(b && b.type!=='Magic Item' && !it.kit) it.qty=(it.qty||1)*itemPieces(b); } c.pieces=1; }
     delete c.campaign.inherent;
     return c; },
 
@@ -121,7 +124,7 @@ const Builder={
   // the line shown under the character's name in the list, from the character as it is now
   summarize(){
     const st=this.st, find=t=>[...(st?.granted.values()||[])].find(e=>e.type===t);
-    this.ch.summary=[find('Race')?.name, find('Class')?.name, 'level '+(this.ch.level||1)].filter(Boolean).join(' · ');
+    this.ch.summary=[find('Race')?.name, className(st), 'level '+(this.ch.level||1)].filter(Boolean).join(' · ');
     this.ch.homebrew=st ? this.isHomebrew() : false;
   },
   async persist(){
@@ -431,9 +434,30 @@ const Builder={
         el('div',{class:'cfolders'}, this.folderList(all), cards),
         el('p',{class:'muted small',text:'Characters are saved automatically, one file each, in the Characters folder next to the program; each folder here is a folder there. Deleted characters are moved to Characters\\Deleted. Drag a character onto a folder to move it. Tick “Killed” to move a fallen character to the Killed folder. You can also drag character files (.dnd4e or .json) onto this screen to import them.'})),
       this.importReport(),
-      el('div',{class:'appver',text:'Open Compendium '+APP_VERSION})];
+      this.versionLine()];
   },
 
+  /* the version, and a small button that asks GitHub for a newer one (the only time the program goes online).
+     Nothing newer, or no connection: it just says it is up to date. A newer one: install it, then start again. */
+  upd:{state:'idle'},
+  versionLine(){
+    const U=this.upd, box=el('div',{class:'appver',id:'updVer'}, 'Open Compendium '+APP_VERSION+' ');
+    const set=o=>{ this.upd=o; document.getElementById('updVer')?.replaceWith(this.versionLine()); };     // this line only (the compendium's Start page has one too)
+    if(typeof OC==='undefined' || !OC.checkUpdate) return box;
+    if(U.state==='idle') box.append(el('button',{class:'linkbtn',type:'button',text:'Check for updates',title:'Asks the program\'s GitHub page whether there is a newer version. Nothing about you or your characters is sent.',
+      onclick:async()=>{ set({state:'checking'}); const r=await OC.checkUpdate().catch(()=>({none:true})); set(r && r.version ? {state:'avail',version:r.version} : {state:'none'}); }}));
+    else if(U.state==='checking') box.append(el('span',{text:'· checking…'}));
+    else if(U.state==='none') box.append(el('span',{text:'· up to date'}));
+    else if(U.state==='avail') box.append(el('span',{text:`· version ${U.version} is available `}),
+      el('button',{class:'linkbtn',type:'button',text:'Install it',title:'Downloads the new version from GitHub, checks its signature, and puts it in place. Your characters, libraries and settings are not touched.',
+        onclick:async()=>{ set({state:'installing',version:U.version}); const r=await OC.installUpdate().catch(()=>({ok:false}));
+          set(r && r.ok ? {state:'done',version:U.version} : {state:'failed',version:U.version}); }}));
+    else if(U.state==='installing') box.append(el('span',{text:`· installing ${U.version}…`}));
+    else if(U.state==='done') box.append(el('span',{text:`· ${U.version} is installed `}),
+      el('button',{class:'linkbtn',type:'button',text:'Restart now',onclick:()=>OC.restartApp()}));
+    else if(U.state==='failed') box.append(el('span',{text:`· ${U.version} couldn't be installed (download or signature check failed); nothing was changed`}));
+    return box;
+  },
   // one character card: killed tick (top left), portrait, name, buttons; it can be dragged onto a folder
   charCard(c){
     const cur=!this.none && c.id===this.ch.id;
@@ -626,6 +650,7 @@ const Builder={
       for(const s of extras) box.append(this.slotRow(s));
       card.append(box);
     }
+    if(step==='powers') for(const t of hybridPowerProblems(this.st)) card.append(el('p',{class:'warn small',text:t}));
     if(step==='background') card.append(el('p',{class:'muted small',text:'You can have up to six backgrounds, but you take the benefit of only one of them.'}));
     if(!slots.length) card.append(el('p',{class:'muted',text: step==='class'||step==='race' ? 'Nothing to choose yet.' : 'Choose a race and class first.'}));
     let lastLvl=null;
@@ -720,8 +745,16 @@ const Builder={
       row.append(chosen);
       if(slot.swap){
         const cls=classIds(this.st);
+        // what kind of power it replaces: an at-will for an at-will swap (a psionic hybrid's "swap your augmentable
+        // 1st-level at-will"), either for "encounter|Augmentable At-Will"; only augmentable ones when the new one must be
+        const kinds=/at-will/i.test(slot.cat) ? (/encounter/i.test(slot.cat) ? ['encounter','at-will'] : ['at-will'])
+          : [/daily/i.test(slot.cat)?'daily':/utility/i.test(slot.cat)?'utility':'encounter'];
+        const AUG='ID_INTERNAL_CATEGORY_AUGMENTABLE_AT-WILL', cand=slotCandidates(slot,this.st);
+        const augOnly=kinds.includes('at-will') && cand.some(e=>e.cats.includes(AUG));
+        const kindOk=e=>{ const u=String(e.spec['Power Usage']||''); return kinds.some(k=>new RegExp(k,'i').test(u))
+          && (!/at-will/i.test(u) || (/attack/i.test(e.spec['Power Type']||'') && (!augOnly || e.cats.includes(AUG)))); };
         const mine=[...this.st.granted.values(), ...[...this.st.replaced].map(id=>RULES.db.els[id])].filter(e=>e && e.type==='Power'
-          && new RegExp(/daily/i.test(slot.cat)?'daily':/utility/i.test(slot.cat)?'utility':'encounter','i').test(e.spec['Power Usage']||'')
+          && kindOk(e)
           && cls.includes((e.spec['Class']||'').trim()) && !picks.includes(e.id)
           && (this.st.lvl.get(e.id)||1)<slot.level);
         const sel=el('select',{'aria-label':'Power to replace'});
@@ -870,7 +903,7 @@ const Builder={
     $('#pkCount').textContent=`${picks.length} of ${slot.number} chosen · ${opts.length} option${opts.length===1?'':'s'}`;
     const list=$('#pkList'); list.replaceChildren();
     // group long lists the way the original builder does
-    const groupFn=slot.type==='Feat'?featGroup : slot.type==='Background'?(e=>e.spec['Campaign']||'Other') : (slot.type==='Class'||slot.type==='Race'||slot.type==='Paragon Path'||slot.type==='Epic Destiny')?bookGroup
+    const groupFn=slot.type==='Feat'?featGroup : slot.type==='Background'?(e=>e.spec['Campaign']||'Other') : (slot.type==='Class'||slot.type==='Hybrid Class'||slot.type==='Race'||slot.type==='Paragon Path'||slot.type==='Epic Destiny')?bookGroup
       : slot.type==='Power' ? powerClassGroup : (slot.type==='Deity'||slot.type==='CountsAsRace') ? sourceGroup : null;
     const groups=new Map();
     for(const o of opts){ const g=groupFn?groupFn(o.el):''; if(!groups.has(g)) groups.set(g,[]); groups.get(g).push(o); }
@@ -1018,7 +1051,7 @@ const Builder={
       for(const x of String(e.spec['_DisplayPowers']||'').split(',').map(x=>x.trim())) if(db.els[x] && !ids.includes(x)) ids.push(x);
       for(const id of ids){ const c=el('div',{class:'subcard'}); renderPowerCard(c,db.els[id]); box.append(c); } }
     box.append(el('p',{class:'publishedIn',text:e.hb && !e.hbReplaces ? 'Homebrew, from the pack '+e.hb+'.'
-      : (e.source && e.source!=='Core' ? 'Published in '+e.source+'.' : 'Core rules.')+(e.hb ? ' Changed by the homebrew pack '+e.hb+'.' : '')}));
+      : (sourcesOf(e).length ? 'Published in '+sourcesOf(e).join(', ')+'.' : 'Core rules.')+(e.hb ? ' Changed by the homebrew pack '+e.hb+'.' : '')}));
     linkTerms(box,'');
   },
 
@@ -1050,7 +1083,7 @@ const Builder={
         el('h2',{text:ch.name||'Unnamed'}),
         el('div',{class:'sflourish','aria-hidden':'true'}, el('span',{text:'◆'})),
         ch.portrait && !ch.portraitBlank ? el('div',{class:'sframe'}, portraitImg(ch,'sheetportrait',img=>img.parentElement?.remove())) : null,
-        el('div',{class:'stags'}, ...[race?.name, cls?.name, theme?.name].filter(Boolean).map(t=>el('span',{class:'stag',text:t})),
+        el('div',{class:'stags'}, ...[race?.name, className(st), theme?.name].filter(Boolean).map(t=>el('span',{class:'stag',text:t})),
           this.isHomebrew()?el('span',{class:'hb',text:'Homebrew'}):null, ch.killed?el('span',{class:'killedtag',text:'Killed'}):null),
         el('div',{class:'muted small',text:['Level '+st.level, (ch.xp||0).toLocaleString()+' XP', ch.align9||[...st.granted.values()].find(e=>e.type==='Alignment')?.name].filter(Boolean).join(' · ')})),
       el('div',{class:'stats'},
@@ -1142,7 +1175,7 @@ function slotTitle(slot){
   if(slot.optional) t+=' (optional)';
   return t;
 }
-function shortSource(e){ const s=e.source||''; return s==='Core'?'':s; }
+function shortSource(e){ return (e.source||'').split(',').map(x=>x.trim()).filter(x=>x && x!=='Core').join(', '); }
 /* the builder's searches: the name (and other names it is known by); with "Show everything available" ticked, its
    text too. Never the book it is from. */
 const _elHay=new WeakMap();
@@ -1158,7 +1191,7 @@ function metaLine(e){
   else if(e.type==='Feat') bits.push(s['Short Description']||'');
   else if(e.type==='Background') bits.push(s['Associated Skills']?'Skills: '+s['Associated Skills']:'');
   const rp=readablePre(e); if(rp) bits.push('Prereq: '+rp.slice(0,80));
-  bits.push(e.source||'');
+  bits.push(sourcesOf(e).join(', '));
   return bits.filter(Boolean).join(' · ');
 }
 
@@ -1176,7 +1209,7 @@ function featGroup(e){
   }
   if(!_raceWords){
     _raceWords=new Set(); (db.byType['Race']||[]).forEach(id=>{ const n=db.els[id].name.toLowerCase(); _raceWords.add(n); n.split(/\s+/).forEach(w=>w.length>3&&_raceWords.add(w)); });
-    _classWords=new Set(); (db.byType['Class']||[]).forEach(id=>{ if(!HIDDEN_CLASS.test(id)) _classWords.add(db.els[id].name.toLowerCase()); });
+    _classWords=new Set(); (db.byType['Class']||[]).forEach(id=>{ if(!HIDDEN_CLASS.test(id) && id!=='ID_INTERNAL_CLASS_HYBRID') _classWords.add(db.els[id].name.toLowerCase()); });
   }
   const clauses=(e.pre||'').split(/[,;]|\s+or\s+/i).map(c=>c.trim().toLowerCase().replace(/\s+(race|class)$/,'')).filter(Boolean);   // "Fighter or rogue" counts too
   if(clauses.some(c=>_classWords.has(c) || /class feature$/.test(c))) return 'Class Feats';
@@ -1243,7 +1276,7 @@ function renderItemCard(box,e,depth){
     if(x.type==='Magic Item') renderItemCard(c,x,depth+1); else renderPowerCard(c,x);
     box.append(c);
   }
-  if(!depth) box.append(el('p',{class:'publishedIn',text:e.source && e.source!=='Core' ? 'Published in '+e.source+'.' : 'Core rules.'}));
+  if(!depth) box.append(el('p',{class:'publishedIn',text:sourcesOf(e).length ? 'Published in '+sourcesOf(e).join(', ')+'.' : 'Core rules.'}));
 }
 /* one field of a card ("Effect: ..."): line breaks kept, and the data's "<table>Level  Damage ...</table>"
    shown as a real table (rows on separate lines, cells split by tabs) */

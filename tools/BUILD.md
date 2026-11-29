@@ -16,3 +16,14 @@ Users add their own `Libraries` folder; `Data`, `Characters` and `portraits` are
 
 Zip only `resources/app` (inside an `Open Compendium` folder) and tell users to unzip it over their copy with the
 program closed. Characters, libraries and settings live outside that folder and are never touched.
+
+## Update package (the "Check for updates" button)
+
+After a release is built, make the signed update package and add it to the same release:
+
+    node tools/make-update.mjs <private signing key .pem>
+    gh release upload v<version> build/open-compendium-update.ocpkg build/open-compendium-update.ocpkg.sig
+
+The program installs a package only when its signature matches the public key in `app/main.js`. The private key is
+kept by the project's owner, never in the repository or on GitHub; without it, nobody can make an update the program
+will accept. A release without the package is simply not offered as an update.

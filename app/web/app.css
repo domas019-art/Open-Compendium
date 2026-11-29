@@ -868,3 +868,15 @@ dialog.wspick .pkbody .wsplist{border-bottom:0;border-right:1px solid var(--line
 .vpool .btn.small:disabled{opacity:.4;cursor:not-allowed}
 .usesmore{font-size:12px;margin-left:6px;padding:0 5px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
 .usesmore:hover{background:var(--hover)}
+/* Customize Item and the item right-click menu */
+.custgrid{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:start;min-width:min(420px,80vw);margin-bottom:10px}
+.custgrid label{font-weight:600;padding-top:4px}
+.custgrid input[type=text]{width:100%}
+.itemmenu .brow{gap:8px;align-items:center;padding-right:8px}
+.itemmenu .brow button{width:auto}
+.itemmenu input[type=range]{width:110px}
+.custgrid textarea{font:inherit;resize:vertical}
+/* kits as bags in the equipment list */
+.kittog{background:none;border:0;padding:0 6px 0 0;font:inherit;color:var(--ink);cursor:pointer;width:1.4em;text-align:left}
+.shoptable td.kitin{padding-left:calc(12px + var(--depth,1)*20px)}
+.shoptable tr.kitrow td:first-child{font-weight:600}

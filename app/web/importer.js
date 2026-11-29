@@ -121,6 +121,13 @@ function importDnd4e(text){
     }
     ids.sort((a,b)=>(db.els[a].type==='Magic Item')-(db.els[b].type==='Magic Item'));   // base item first
     const it={uid:Math.random().toString(36).slice(2,9), ids, qty};
+    // the original's Customize Item: its own name and weight, and whether the item's card shows on the sheet
+    { const c={}, nm=(l.getAttribute('name')||'').trim(), w=l.getAttribute('Weight'), card=l.getAttribute('ShowPowerCard');
+      if(nm) c.name=nm; if(w!=null && w!=='') c.weight=+w||0; if(card==='0') c.card=false;
+      const notes=(l.getAttribute('Notes')||l.getAttribute('notes')||'').trim(); if(notes) c.notes=notes;
+      if(/^(1|true)$/i.test(l.getAttribute('Silvered')||l.getAttribute('silvered')||l.getAttribute('Silver')||'')) c.silver=true;
+      const dmg=(l.getAttribute('Damage')||l.getAttribute('damage')||'').trim(); if(/^\d+d\d+$/i.test(dmg)) c.damage=dmg.toLowerCase();
+      if(Object.keys(c).length) it.custom=c; }
     ch.items.push(it);
     if((+l.getAttribute('equip-count')||0)>0){
       const free=itemSlots(it).find(s=>!ch.equip[s] && !(s==='off' && ch.equip.main && twoHanded(ch.items.find(x=>x.uid===ch.equip.main))));

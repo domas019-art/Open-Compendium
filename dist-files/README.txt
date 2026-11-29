@@ -31,7 +31,10 @@ The library is read once and remembered. When files in Libraries change, the pro
 them again (at the next start, or straight away from the bar it shows). Keep the library (apart from
 the core library) and the Data folder private: they contain the game content.
 
-The program never connects to the internet; every web address is refused.
+The program doesn't connect to the internet; every web address is refused. The one exception is
+the "Check for updates" button on the Start page: only when you click it, the program asks its
+GitHub page for a newer version (nothing about you or your characters is sent). An update is
+installed only when you choose to, and only if it carries the project's signature.
 
 Homebrew
   The Homebrew tab makes your own classes, or changes official ones (hit points, skills,

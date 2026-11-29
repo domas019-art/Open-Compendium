@@ -14,6 +14,8 @@ const Units={
     return parseFloat(s); },
   fmt(x){ if(x<1) return String(Math.max(0.1,Math.round(x*10)/10));
     const r=Math.round(x*2)/2; return (r>=1000?r.toLocaleString('en-US'):String(r)); },
+  // kilograms: one decimal below 10 kg (a dagger is 0.5 kg, eight of them 3.6 kg), otherwise as fmt
+  kg(x){ return x>0 && x<10 ? String(Math.max(0.1,Math.round(x*10)/10)) : this.fmt(x); },
   // name -> [factor, singular, plural, short]
   U:{ foot:[0.3048,'meter','meters','m'], mile:[1.609344,'kilometer','kilometers','km'], inch:[2.54,'centimeter','centimeters','cm'],
       yard:[0.9144,'meter','meters','m'], pound:[0.45359237,'kilogram','kilograms','kg'], gallon:[3.785,'liter','liters','L'],
@@ -103,7 +105,7 @@ const Units={
     // single values: "30 feet", "a 10-foot pole", "50 lb.", "1 mile"
     t=t.replace(this.reOne,(...args)=>{ const [m,a,sep,w]=args; const u=this.unitOf(w); if(!u) return m;
       const x=this.num(a)*this.U[u[0]][0]; if(isNaN(x)) return m;
-      const hy=/-/.test(sep), v=this.fmt(x);
+      const hy=/-/.test(sep), v=u[0]==='pound' ? this.kg(x) : this.fmt(x);
       return v+(hy?'-':' ')+this.word(u[0],u[1],+v,hy); });
     return t;
   },

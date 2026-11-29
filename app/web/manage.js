@@ -394,7 +394,7 @@ function characterSummary(B){
   const st=B.st, ch=B.ch, s=n=>st.stat(n), g=t=>[...st.granted.values()].filter(e=>e.type===t);
   const out=['====== Created using Open Compendium ======'];
   out.push(`${ch.name||'Unnamed'}, level ${st.level}`);
-  out.push([g('Race')[0]?.name, g('Class')[0]?.name].filter(Boolean).join(', '));
+  out.push([g('Race')[0]?.name, className(st)].filter(Boolean).join(', '));
   const named=st.slots.filter(sl=>!/^(Power|Feat|Skill Training|Language|Race Ability Bonus|Ability Increase|Race|Class)$/.test(sl.type) && !/^Ability Increase/.test(sl.type) && B.picksOf(sl).length)
     .map(sl=>`${slotTitle(sl)}: ${B.picksOf(sl).map(id=>RULES.db.els[id]?.name).join(', ')}`);
   out.push(...named, '');

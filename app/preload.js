@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('OC', {
   savePack: (name, text, oldName) => ipcRenderer.invoke('pack:save', String(name || ''), String(text || ''), String(oldName || '')),
   deletePack: name => ipcRenderer.invoke('pack:delete', String(name || '')),
   showPack: name => ipcRenderer.invoke('pack:show', String(name || '')),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  restartApp: () => ipcRenderer.invoke('update:restart'),
   onFlush: cb => ipcRenderer.on('app:flush', async () => { try { await cb(); } catch (e) {} ipcRenderer.invoke('app:flushed'); }),
   onFolderChanged: cb => ipcRenderer.on('folder-changed', (e, which) => cb(which)),
 });

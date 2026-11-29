@@ -80,7 +80,7 @@ Object.assign(Builder,{
     const head=el('div',{class:'vhead'},
       ch.portrait && !ch.portraitBlank ? pictureImg(Portraits.of(ch),'vportrait','') : null,
       el('div',{class:'vname'}, el('h2',{text:ch.name||'Unnamed'}),
-        el('div',{class:'muted small',text:['Level '+st.level, [...st.granted.values()].find(e=>e.type==='Race')?.name, [...st.granted.values()].find(e=>e.type==='Class')?.name].filter(Boolean).join(' · ')})),
+        el('div',{class:'muted small',text:['Level '+st.level, [...st.granted.values()].find(e=>e.type==='Race')?.name, className(st)].filter(Boolean).join(' · ')})),
       el('div',{class:'vrest'},
         manif.length>1 ? el('label',{class:'vmanif',title:'Your current elemental manifestation (changing it takes a short rest, or as your power allows)'}, 'Manifestation ',
           el('select',{onchange:e=>set(()=>{ P.manifest=e.target.value; })}, ...manif.map(m=>el('option',{text:m,selected:m===P.manifest})))) : null,
@@ -646,6 +646,7 @@ Object.assign(Builder,{
     const eqUids=new Set(Object.values(ch.equip||{}));
     for(const it of items){
       const {magic}=itemParts(it); if(!magic) continue;
+      if(it.custom?.card===false) continue;      // Customize Item: "Item Card" unticked
       const pk=Object.keys(magic.spec).find(k=>/^Power/i.test(k)); const pw=pk ? String(magic.spec[pk]) : '';
       if(!pw) continue;
       const consumable=/consumable/i.test(pk+pw);
@@ -688,11 +689,11 @@ Object.assign(Builder,{
   sheetWeapons(){
     const ch=this.ch, eq=ch.equip||{}, out=[], seen=new Set();
     // a superior implement that is also a weapon (an accurate dagger) attacks as that weapon (its "WeaponEquiv")
-    const add=(base,magic)=>{ let si=null;
+    const add=(base,magic,it)=>{ let si=null;
       if(base?.type==='Superior Implement'){ const w=RULES.db.els[sp(base,'WeaponEquiv')]; if(w?.type!=='Weapon' || /^staff$/i.test(sp(base,'Group'))) return; si=base; base=w; }
-      if(!base || base.type!=='Weapon') return; const k=(si||base).id+'|'+(magic?.id||''); if(seen.has(k)) return; seen.add(k); out.push({base,magic,si}); };
-    for(const s of ['main','off']){ const it=(ch.items||[]).find(x=>x.uid===eq[s]); if(it){ const {base,magic}=itemParts(it); add(base,magic); } }
-    for(const it of ch.items||[]){ if(it.qty<=0) continue; const {base,magic}=itemParts(it); add(base,magic); }
+      if(!base || base.type!=='Weapon') return; const k=(si||base).id+'|'+(magic?.id||''); if(seen.has(k)) return; seen.add(k); out.push({base,magic,si,it}); };
+    for(const s of ['main','off']){ const it=(ch.items||[]).find(x=>x.uid===eq[s]); if(it){ const {base,magic}=itemParts(it); add(base,magic,it); } }
+    for(const it of ch.items||[]){ if(it.qty<=0) continue; const {base,magic}=itemParts(it); add(base,magic,it); }
     return out;
   },
   // numbers for powers without an attack roll: "1[W] extra damage" with your weapon, an aura's damage
@@ -1044,6 +1045,8 @@ Object.assign(Builder,{
       return {weapon:w?w.name:'—', magic:magic?.name, atk, def, dmg, dice:diceStr, diceNote, atkParts, dmgParts};
     };
     const rows=[]; let handsNote='';
+    // the weapon as the player named it (Customize Item), and marked when silvered
+    const wname=(it,def)=>(it?.custom?.name||def)+(it?.custom?.silver?' (silvered)':'');
     if(beasts) for(const b of beasts) rows.push({...one(null,null,b), weapon:b.name});
     else if(isWeapon){
       const ws=this.sheetWeapons().filter(({base})=>{
@@ -1052,18 +1055,18 @@ Object.assign(Builder,{
       // a power an item gives (a weapon's own power): used with that item only
       const giver=(()=>{ for(let v=st.via?.get(p.id), n=0; v && n<10; n++){ const e=RULES.db.els[String(v).split('#')[0]]; if(!e) return null; if(/^(Weapon|Magic Item)$/.test(e.type)) return e.id; v=st.via.get(e.id); } return null; })();
       if(giver){ const mine=ws.filter(({base,magic})=>base?.id===giver || magic?.id===giver); if(mine.length) ws.splice(0,ws.length,...mine); }
-      const held=s=>{ const it=(this.ch.items||[]).find(x=>x.uid===this.ch.equip?.[s]); return it ? itemParts(it) : null; };
+      const held=s=>{ const it=(this.ch.items||[]).find(x=>x.uid===this.ch.equip?.[s]); return it ? {...itemParts(it), it} : null; };
       const same=(h,base,magic)=>h && h.base?.id===base.id && (h.magic?.id||'')===(magic?.id||'');
       if(byHand){
         // one attack with the main-hand weapon, one with the off-hand weapon
         const m=held('main'), o=held('off'), isM=h=>h?.base?.type==='Weapon' && /melee/i.test(sp(h.base,'Weapon Category'));
         if(isM(m) && isM(o)){
-          rows.push({...one(m.base,m.magic), weapon:'Main hand: '+(m.magic?itemName({ids:[m.base.id,m.magic.id]}):m.base.name)});
-          rows.push({...one(o.base,o.magic), weapon:'Off hand: '+(o.magic?itemName({ids:[o.base.id,o.magic.id]}):o.base.name)});
+          rows.push({...one(m.base,m.magic), weapon:'Main hand: '+wname(m.it, m.magic?itemName({ids:[m.base.id,m.magic.id]}):m.base.name)});
+          rows.push({...one(o.base,o.magic), weapon:'Off hand: '+wname(o.it, o.magic?itemName({ids:[o.base.id,o.magic.id]}):o.base.name)});
         } else if(kind!=='both') handsNote='Needs a melee weapon in each hand (Equipment: main hand and off hand).';
       }
       if(!rows.length){
-        for(const {base,magic,si} of ws){ const b=si||base; rows.push({...one(base,magic,undefined,si), weapon:magic?itemName({ids:[b.id,magic.id]}):b.name}); }
+        for(const {base,magic,si,it} of ws){ const b=si||base; rows.push({...one(base,magic,undefined,si), weapon:wname(it, magic?itemName({ids:[b.id,magic.id]}):b.name)}); }
         if((kind==='melee' || kind==='both') && UNARMED && !giver) rows.push(one(UNARMED,null));
       }
     } else {
@@ -1074,7 +1077,7 @@ Object.assign(Builder,{
         || (base?.type==='Weapon' && [base.name, ...sp(base,'Group').split(/\s*,\s*/).filter(Boolean).map(g=>g+' group')].some(n=>st.names.has('implement proficiency ('+n.toLowerCase()+')')));
       const used=isImpl ? implHeld.filter(asImpl) : [];
       for(const h of used){ const enh=h.magic && /\+\d/.test(sp(h.magic,'Enhancement')) ? h.magic : null;
-        rows.push({...one(null,enh,undefined,null,new Set(h.ctx)), weapon:h.magic&&h.base?itemName({ids:[h.base.id,h.magic.id]}):(h.base||h.magic).name}); }
+        rows.push({...one(null,enh,undefined,null,new Set(h.ctx)), weapon:wname(h.it, h.magic&&h.base?itemName({ids:[h.base.id,h.magic.id]}):(h.base||h.magic).name)}); }
       if(!used.length) rows.push({...one(null,null,undefined,null,new Set()), weapon:isImpl?'none in hand':'—'});
     }
     return {rows, weaponPower:isWeapon, implPower:isImpl && !isWeapon, note: handsNote || (abilities.length>1 && !/highest/i.test(before) ? 'This power lets you choose the ability; the best one is used.' : '')};
@@ -1433,7 +1436,9 @@ Object.assign(Builder,{
       const consumable=/consumable/i.test(Object.values(magic?.spec||{}).join(' ')) || /^(Alchemical Item|Consumable|Potion|Elixir|Ammunition)$/i.test(sp(magic,'Magic Item Type'));
       const d=el('div',{class:'pdetail',hidden:true});
       const b=el('button',{class:'pmain',type:'button'}, label?el('span',{class:'muted small slotname',text:label}):null, el('b',{text:itemName(it)+(it.qty>1?' ×'+it.qty:'')}), consumable&&P.ready?.[it.uid]?el('span',{class:'inhandtag',text:'In hand'}):null, el('span',{class:'muted small',text:sp(e,'Magic Item Type')||e?.type||''}));
-      b.onclick=()=>{ d.hidden=!d.hidden; if(!d.hidden && !d.firstChild){ const c=el('div',{class:'pcard entry'}); this.renderElement(c,e.id); d.append(c); } };
+      b.onclick=()=>{ d.hidden=!d.hidden; if(!d.hidden && !d.firstChild){ const c=el('div',{class:'pcard entry'}); this.renderElement(c,e.id);
+        if(it.custom?.notes || it.custom?.silver) d.append(el('p',{class:'small',style:'white-space:pre-wrap'}, it.custom.silver?el('b',{text:'Silvered. '}):null, it.custom.notes||''));
+        d.append(c); } };
       const act=(/(Standard|Minor|Move|Free|Immediate (?:Interrupt|Reaction)|No) Action/i.exec(pw.map(([,v])=>v).join(' '))||[])[0]||'';
       const ctl=consumable ? el('button',{class:'btn small',type:'button',text:'Use…',title:'Prepare it, or use one',onclick:()=>this.itemChoice(it,act,()=>{ it.qty=(it.qty||1)-1; if(it.qty<=0){ ch.items=(ch.items||[]).filter(x=>x!==it); for(const [s,uid] of Object.entries(eq)) if(uid===it.uid) delete eq[s]; } })})
         : (isDaily||isEnc) ? el('button',{class:'btn small puse'+(u?' on':''),type:'button',text:u?'Power used':(isDaily?'Use daily power':'Use power'),onclick:async()=>{ if(u){ delete P.itemUsed[key]; if(isDaily) P.dailyItemUses=Math.max(0,used-1); } else { if(isDaily && used>=dailyMax && !await ask('You have used all your daily item powers for today. Use anyway?')) return; P.itemUsed[key]=1; if(isDaily) P.dailyItemUses=used+1; } this.changed(); }}) : el('span',{});
@@ -1442,7 +1447,7 @@ Object.assign(Builder,{
     };
     const worn=Object.entries(eq).filter(([s,uid])=>items.some(x=>x.uid===uid) && !(s==='ring2'&&eq.ring1===uid) && !(s==='symbol2'&&eq.symbol1===uid))
       .flatMap(([s,uid])=>itemRow(items.find(x=>x.uid===uid),slotName[s]||s));
-    const other=items.filter(x=>!eqUids.has(x.uid)).flatMap(it=>itemRow(it,''));
+    const other=items.filter(x=>!eqUids.has(x.uid) && !x.kit).flatMap(it=>itemRow(it,''));      // a kit itself is just the bag: its items are listed
     const weight=items.reduce((t,it)=>t+(+sp(itemParts(it).base||itemParts(it).magic,'Weight')||0)*(it.qty||1),0), str=this.sv('Strength');
     return [
       el('div',{class:'bcard wide'}, el('div',{class:'stephead'}, el('h3',{text:'Equipped'}),

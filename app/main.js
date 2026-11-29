@@ -4,12 +4,14 @@
      portraits\   pictures (new ones are copied in here)
      Characters\  one file per character (deleted ones go to Characters\Deleted)
      Data\        the program's own memory: settings, window size, the prepared library
-   It never connects to the internet: every web address is refused. */
+   It never connects to the internet (every web address is refused), with one exception the player chooses: the
+   "Check for updates" button on the Start page asks this program's GitHub page for a newer version (see Updates). */
 'use strict';
 const { app, BrowserWindow, protocol, session, ipcMain, Menu, nativeTheme, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
+const crypto = require('crypto');
 
 const VERSION = require('./package.json').version;
 const HOME = app.isPackaged ? path.dirname(process.execPath) : path.resolve(__dirname, '..', '..');
@@ -80,6 +82,73 @@ async function serve(request) {
   } else file = inside(WEB, p || 'index.html');
   if (!file || !(await exists(file))) return reply(404, 'not found');
   return reply(200, await fsp.readFile(file), MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
+}
+
+
+/* ---------- updates: only when the player clicks "Check for updates" ----------
+   Asks GitHub for this program's latest release. A release can carry an update package (every file of the program,
+   in one file) and its signature. The package is installed only if the signature was made with the project's own
+   private key, which never goes to GitHub: an update can't be faked even by someone who gets into the GitHub page.
+   Only GitHub addresses are allowed, only over https; nothing about the player or the characters is sent.
+   Nothing found, no connection, anything odd: the program says nothing and carries on. */
+const UPDATE_REPO = 'domas019-art/open-compendium';
+const UPDATE_ASSET = 'open-compendium-update.ocpkg';
+const UPDATE_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAXjM/8DYnDK/Tzu3g1VrSOnIXJWYyUHVj+SNthayFPfo=
+-----END PUBLIC KEY-----`;
+// what an update may write, inside the program's folder: the program itself, its read-me and the core library
+const UPDATE_PATHS = /^(resources\/app\/[A-Za-z0-9_\-./ ]+|README\.txt|Libraries\/open-compendium-core\.part)$/;
+let updSes = null, pendingUpdate = null;
+function updateSession() {
+  if (updSes) return updSes;
+  updSes = session.fromPartition('oc-updates', { cache: false });
+  updSes.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (d, cb) => {
+    let ok = false;
+    try { const u = new URL(d.url); ok = u.protocol === 'https:' && /^(api\.github\.com|github\.com|([a-z0-9-]+\.)*githubusercontent\.com)$/.test(u.hostname); } catch (e) {}
+    cb({ cancel: !ok });
+  });
+  return updSes;
+}
+const verParts = v => String(v || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+function isNewer(a, b) { const x = verParts(a), y = verParts(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+async function getUpdate(url, max) {
+  const r = await updateSession().fetch(url, { headers: { 'User-Agent': 'Open-Compendium/' + VERSION, Accept: 'application/octet-stream' } });
+  if (!r.ok) throw new Error('download ' + r.status);
+  const b = Buffer.from(await r.arrayBuffer()); if (b.length > max) throw new Error('too big'); return b;
+}
+async function checkUpdate() {
+  pendingUpdate = null;
+  try {
+    const r = await updateSession().fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
+      { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Open-Compendium/' + VERSION } });
+    if (!r.ok) return { none: true };
+    const j = await r.json(), v = String(j.tag_name || '').replace(/^v/i, '');
+    const a = (j.assets || []).find(x => x.name === UPDATE_ASSET), s = (j.assets || []).find(x => x.name === UPDATE_ASSET + '.sig');
+    if (!v || !isNewer(v, VERSION) || !a || !s) return { none: true };
+    pendingUpdate = { version: v, pkg: a.browser_download_url, sig: s.browser_download_url };
+    return { version: v };
+  } catch (e) { return { none: true }; }
+}
+async function installUpdate() {
+  const p = pendingUpdate; if (!p) return { ok: false };
+  try {
+    const pkg = await getUpdate(p.pkg, 64 * 1024 * 1024), sig = Buffer.from((await getUpdate(p.sig, 4096)).toString('utf8').trim(), 'base64');
+    if (!crypto.verify(null, pkg, UPDATE_KEY, sig)) return { ok: false, why: 'unsigned' };
+    const o = JSON.parse(pkg.toString('utf8'));
+    if (o.format !== 1 || String(o.version) !== p.version || !o.files || typeof o.files !== 'object') return { ok: false, why: 'bad' };
+    const out = [];
+    for (const [rel, b64] of Object.entries(o.files)) {
+      if (!UPDATE_PATHS.test(rel) || rel.split('/').some(x => x === '..' || x === '.' || !x)) return { ok: false, why: 'bad' };
+      const file = path.resolve(HOME, ...rel.split('/'));
+      if (!file.startsWith(HOME + path.sep)) return { ok: false, why: 'bad' };
+      out.push([file, Buffer.from(String(b64), 'base64')]);
+    }
+    // everything checked first; then each file written next to the old one and swapped in
+    for (const [file, data] of out) { await fsp.mkdir(path.dirname(file), { recursive: true }); await fsp.writeFile(file + '.update', data); }
+    for (const [file] of out) await fsp.rename(file + '.update', file);
+    pendingUpdate = null;
+    return { ok: true, version: p.version };
+  } catch (e) { return { ok: false, why: 'failed' }; }
 }
 
 /* ---------- characters: one file each, named after the character ---------- */
@@ -340,6 +409,10 @@ app.whenReady().then(async () => {
 
   for (const d of [DIRS.Data, DIRS.Characters, DIRS.portraits]) await fsp.mkdir(d, { recursive: true }).catch(() => {});
 
+  ipcMain.handle('update:check', () => checkUpdate());
+  ipcMain.handle('update:install', () => installUpdate());
+  // start again on the new version (the window saves the characters on its way out, as when it is closed)
+  ipcMain.handle('update:restart', e => { app.relaunch(); BrowserWindow.fromWebContents(e.sender)?.close(); });
   ipcMain.handle('chars:load', () => loadChars());
   ipcMain.handle('chars:sync', (e, json) => syncChars(json));
   ipcMain.handle('folders:list', () => listFolders());

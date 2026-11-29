@@ -33,7 +33,7 @@ the Monster Manual 3 era, with a note listing what changed. The tables it uses a
 
 | Folder | What is in it |
 |---|---|
-| `app/` | The program itself: `main.js` (the window, files, no internet), `preload.js`, and `web/` (the screens, below) |
+| `app/` | The program itself: `main.js` (the window, files, the update check), `preload.js`, and `web/` (the screens, below) |
 | `dist-files/` | Files that go next to the program in a release (the user README and the core library, `Libraries/open-compendium-core.part`) |
 | `tools/` | The icon, and `brand.ts` (puts the icon and version into the .exe) |
 
@@ -113,8 +113,10 @@ checks it against Electron's published checksums, brands the exe and adds `app/`
 
 ## Privacy
 
-This program does not transfer any information to other networked systems. It makes no internet connections at all;
-every web address is refused.
+This program does not transfer any information to other networked systems. Every web address is refused, with one
+exception: when you click "Check for updates" on the Start page, it asks this project's GitHub page for the latest
+release, and downloads it if you choose to install it. Nothing about you or your characters is sent, only GitHub
+addresses are allowed, and an update is installed only if it carries the project's signature.
 
 ## Legal
 

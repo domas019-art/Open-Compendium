@@ -1467,7 +1467,7 @@ const Workshop={
   },
 
   /* ---------- classes ---------- */
-  classOptions(){ return typeEls('Class').filter(e=>!HIDDEN_CLASS.test(e.id)).sort(byName); },
+  classOptions(){ return typeEls('Class').filter(e=>!HIDDEN_CLASS.test(e.id) && e.id!=='ID_INTERNAL_CLASS_HYBRID').sort(byName); },
   async newClassDlg(){
     const r=await formDlg('New class',[
       {key:'name',label:'Name',value:''},
