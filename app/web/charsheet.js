@@ -1448,7 +1448,7 @@ Object.assign(Builder,{
     const worn=Object.entries(eq).filter(([s,uid])=>items.some(x=>x.uid===uid) && !(s==='ring2'&&eq.ring1===uid) && !(s==='symbol2'&&eq.symbol1===uid))
       .flatMap(([s,uid])=>itemRow(items.find(x=>x.uid===uid),slotName[s]||s));
     const other=items.filter(x=>!eqUids.has(x.uid) && !x.kit).flatMap(it=>itemRow(it,''));      // a kit itself is just the bag: its items are listed
-    const weight=items.reduce((t,it)=>t+(+sp(itemParts(it).base||itemParts(it).magic,'Weight')||0)*(it.qty||1),0), str=this.sv('Strength');
+    const weight=Math.round(carriedWeight(this.ch.items)*100)/100, str=this.sv('Strength');      // the same as the equipment list's
     return [
       el('div',{class:'bcard wide'}, el('div',{class:'stephead'}, el('h3',{text:'Equipped'}),
           el('span',{class:'muted small',text:`Daily item powers: ${used} of ${dailyMax} used today (${['','heroic','paragon','epic'][tier]}: ${tier}${P.milestones?` + ${P.milestones} for milestones`:''})`})),

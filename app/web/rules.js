@@ -702,6 +702,15 @@ function customBase(b,d){ const k=b.id+'|'+d; let o=_customBase.get(k); if(!o){ 
 const itemPieces=e=>Math.max(1,Math.round(+String(e?.spec?.['count']||'1').trim()||1));
 // storage the library marks ("_Storage"): carried, extradimensional (a bag of holding) or vehicle; '' for anything else
 const storageOf=it=>{ for(const e of itemEls(it||{})){ const k=String(e.spec?.['_Storage']||'').trim().toLowerCase()||CORE_STORAGE[e.id]?.kind; if(k) return k; } return ''; };
+/* what the character carries, in pounds: each piece's weight (a bundle's split), a kit by what is in it; nothing in a
+   bag of holding (the bag itself does) or in a vehicle, and no vehicle. The equipment list and the sheet both use it. */
+function carriedWeight(items){
+  items=(items||[]).filter(it=>!it.freebie);
+  const by=new Map(items.map(x=>[x.uid,x])), kind=it=>it.kit ? 'kit' : storageOf(it);
+  const counts=it=>{ if(kind(it)==='vehicle') return false;
+    for(let b=by.get(it.in), n=0; b && n<20; b=by.get(b.in), n++) if(/^(extradimensional|vehicle)$/.test(kind(b))) return false; return true; };
+  return items.reduce((a,it)=>a+(counts(it) ? itemWeight(it)*(it.qty||1) : 0),0);
+}
 // a kit made of other gear (the library lists them: "_Kit Contents"), e.g. the Adventurer's Kit
 const kitContents=e=>(e?.spec?.['_Kit Contents'] ? String(e.spec['_Kit Contents']).split(',') : CORE_KITS[e?.id]||[]).map(x=>x.trim()).filter(x=>x && RULES.db.els[x]);
 const DAMAGE_DICE=['1d3','1d4','1d6','1d8','2d4','1d10','1d12','2d6','2d8','1d20','2d10','2d12'];
@@ -787,8 +796,14 @@ function fmtMoney(cp){
 const itemWeight=it=>{ if(it?.kit) return 0;     // a kit weighs what is in it (each item counted on its own)
   if(it?.custom && it.custom.weight!=null && it.custom.weight!=='') return +it.custom.weight||0;
   // an entry sold in bundles ("Sunrod", 2 for 2 lb): each piece weighs its share
-  const {base,magic}=itemParts(it), e=base||magic; const w=sp(e,'Weight')||CORE_STORAGE[e?.id]?.weight||'';
-  return (+(String(w).replace(/[^\d.]/g,''))||0)/itemPieces(e); };
+  const {base,magic}=itemParts(it), e=base||magic;
+  return parseWeight(sp(e,'Weight')||CORE_STORAGE[e?.id]?.weight||'')/itemPieces(e); };
+// a weight as the books write it: "2", "1.5 lb.", "1/10" (a tenth of a pound), "1 1/2"; "-" or nothing is 0
+function parseWeight(w){
+  const s=String(w||'').replace(/lbs?\.?/i,'').trim(), m=/^(?:(\d+(?:\.\d+)?)\s+)?(\d+)\s*\/\s*(\d+)$/.exec(s);
+  if(m) return (+(m[1]||0)) + (+m[3] ? +m[2]/+m[3] : 0);
+  return +((/\d+(?:\.\d+)?/.exec(s)||[])[0]||0);
+}
 
 /* "requires" written as WearingOffHandLightBlade&WearingRod: a list of "wearing" conditions (one we can't check never holds) */
 function wearingReq(r){

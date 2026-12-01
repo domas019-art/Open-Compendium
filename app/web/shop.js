@@ -95,7 +95,7 @@ function shopIndex(){
       // the other end of double weapons isn't a separate item; size variants ("(Large)") show only with "Show large weapons"
       if((e.type==='Weapon'||e.type==='Armor') && /secondary end/i.test(e.name)) continue;
       const large=(e.type==='Weapon'||e.type==='Armor') && /\((large|huge|small|tiny)( creature)?\)/i.test(e.name) && !/barding/i.test(e.name);
-      const r={e, large, cost:itemCost(e), level:+sp(e,'Level')||+((/ - Level (\d+)/.exec(sp(e,'_Monster'))||[])[1])||0, weight:+(sp(e,'Weight').replace(/[^\d.]/g,''))||0};
+      const r={e, large, cost:itemCost(e), level:+sp(e,'Level')||+((/ - Level (\d+)/.exec(sp(e,'_Monster'))||[])[1])||0, weight:parseWeight(sp(e,'Weight'))};
       (byCat[c] ||= []).push(r);
       // implements that can be made from a superior implement also show under Magic Implements
       if(IMPL_GROUPS.includes(sp(e,'Magic Item Type')) || (sp(e,'Magic Item Type')==='Weapon' && /any|dagger|light blade/i.test(sp(e,'Weapon')) && !/ranged|thrown/i.test(sp(e,'Weapon')))) (byCat['Magic Implements'] ||= []).push(r);
@@ -342,8 +342,15 @@ Object.assign(Builder,{
     const baseSel=kind && !(S.cat==='Magic Armor'||S.cat==='Magic Weapons') ? el('select',{'aria-label':'Made from',onchange:ev=>{ S.setBase=ev.target.value; this.render(); }},
       ...this.baseList(kind).filter(x=>baseFits(e,x)).map(x=>el('option',{value:x.id,selected:x.id===base?.id,class:this.profOk(x)?'':'noprof'},x.name+(this.profOk(x)?'':' (not proficient)')))) : null;
     const qty=el('input',{type:'number',min:1,value:S.qty,class:'qty','aria-label':'Quantity'});
-    qty.onchange=()=>{ S.qty=Math.max(1,Math.floor(+qty.value||1)); this.render(); };
     const cost=itemCost(e)*S.qty, money=this.ch.money||0;
+    // typing a quantity updates the cost and the Buy button in place: redrawing the page here would swallow the click
+    // on Buy or Add that ends the typing (the number had to be entered, then the button clicked twice)
+    const buyBtn=el('button',{class:'btn primary',type:'button',disabled:!fits || cost>money,title:cost>money?'Not enough money':'Pay for it with the character\'s money',text:'Buy',onclick:()=>{ upd(); if(!buyBtn.disabled) this.buy(true); }});
+    const costLbl=el('span',{class:'muted small',text:'Cost '+fmtMoney(cost)});
+    const warn=el('p',{class:'warn small',style:'margin:4px 0 0',hidden:!(cost>money),text:`Not enough money: you have ${fmtMoney(money)}.`});
+    const upd=()=>{ S.qty=Math.max(1,Math.floor(+qty.value||1)); const c=itemCost(e)*S.qty; costLbl.textContent='Cost '+fmtMoney(c);
+      buyBtn.disabled=!fits || c>money; buyBtn.title=c>money?'Not enough money':'Pay for it with the character\'s money'; warn.hidden=!(c>money); };
+    qty.oninput=upd; qty.onchange=upd;
     const details=el('div',{class:'entry shopentry'});
     this.renderElement(details,e.id);
     if(base){
@@ -359,11 +366,11 @@ Object.assign(Builder,{
         el('b',{text: fits && base ? itemName({ids:[base.id,e.id]}) : e.name}),
         baseSel ? el('span',{class:'muted small',text:'made from'}) : null, baseSel,
         el('span',{class:'muted small',text:'Quantity'}), qty,
-        el('span',{class:'muted small',text:'Cost '+fmtMoney(cost)}),
+        costLbl,
         el('span',{style:'flex:1'}),
-        el('button',{class:'btn primary',type:'button',disabled:!fits || cost>money,title:cost>money?'Not enough money':'Pay for it with the character\'s money',text:'Buy',onclick:()=>this.buy(true)}),
-        el('button',{class:'btn',type:'button',disabled:!fits,title:'Add it without paying (found or given)',text:'Add',onclick:()=>this.buy(false)})),
-      cost>money ? el('p',{class:'warn small',style:'margin:4px 0 0',text:`Not enough money: you have ${fmtMoney(money)}.`}) : null,
+        buyBtn,
+        el('button',{class:'btn',type:'button',disabled:!fits,title:'Add it without paying (found or given)',text:'Add',onclick:()=>{ upd(); this.buy(false); }})),
+      warn,
       !fits ? el('p',{class:'warn small',style:'margin:4px 0 0',text:'Pick what this is made from first.'}) : null), details];
   },
 
@@ -514,7 +521,7 @@ Object.assign(Builder,{
     this.unpackKits();
     const S=this.shop, ch=this.ch, items=(ch.items||[]).filter(it=>!it.freebie);    // a pact weapon is not bought or sold
     const where={}; for(const [s,u] of Object.entries(ch.equip||{})) (where[u] ||= []).push(EQUIP_SLOTS.find(x=>x[0]===s)?.[1]||s);
-    const total=items.reduce((a,it)=>a+(this.counts(it)?itemWeight(it)*it.qty:0),0), str=this.st.stat('Strength');
+    const total=carriedWeight(ch.items), str=this.st.stat('Strength');
     const load=total>str*20 ? 'over your heavy load (slowed)' : total>str*10 ? 'heavy load (slowed)' : 'normal load';
     const body=el('tbody');
     S.open ||= {};
@@ -572,20 +579,24 @@ Object.assign(Builder,{
     // selling several at once (not in the original): the same amount as the slider, at 20%, 50% or 100%
     const sells=[20,50,100].map(p=>el('button',{type:'button',class:'sellbtn',onclick:()=>{ const k=count(), v=price(p);
       ch.money=(ch.money||0)+v; this.removeSome(it,k); this.shopMsg=`Sold ${k>1?k+' × ':''}${itemName(it)} for ${fmtMoney(v)}.`; close(); this.changed(); }}));
-    const label=()=>{ n.textContent=count(); sells.forEach((b,i)=>{ const p=[20,50,100][i]; b.textContent=`Sell ${count()>1?count()+' ':''}at ${p}% (${fmtMoney(price(p))})`; }); };
+    const delBtn=el('button',{type:'button',text:this.bagKind(it)&&this.bagItems(it).length?'Delete (with everything in it)':'Delete',onclick:()=>{ this.removeSome(it,count()); close(); this.changed(); }});
+    const label=()=>{ n.textContent=count(); if(qty>1) delBtn.textContent=count()>1?`Delete ${count()}`:'Delete';
+      m?.querySelectorAll('.putbtn').forEach(b=>{ b.textContent=(count()>1?`Put ${count()} in `:'Put in ')+b.dataset.bag; }); sells.forEach((b,i)=>{ const p=[20,50,100][i]; b.textContent=`Sell ${count()>1?count()+' ':''}at ${p}% (${fmtMoney(price(p))})`; }); };
     const range=qty>1 ? el('input',{type:'range',min:1,max:qty,value:1,'aria-label':'How many to delete or sell',oninput:label}) : null;
-    label();
     const m=el('div',{class:'ctxmenu itemmenu'},
-      el('div',{class:'brow'}, el('button',{type:'button',text:this.bagKind(it)&&this.bagItems(it).length?'Delete (with everything in it)':'Delete',onclick:()=>{ this.removeSome(it,count()); close(); this.changed(); }}), range, range?n:null),
+      // how many: the slider on top sets the amount for everything below it (delete, sell, put in a bag)
+      range ? el('div',{class:'brow amount'}, el('span',{class:'muted small',text:'How many:'}), range, n) : null,
+      delBtn,
       qty>1 ? el('button',{type:'button',text:'Delete (All)',onclick:()=>{ this.removeSome(it,qty); close(); this.changed(); }}) : null,
       ...(each>0 ? sells : []),
       // the bags: put the item (as many as the slider says) in a bag, or take it out (into the bag around it, if any)
       ...(it.freebie ? [] : [
-        ...(Object.values(ch.equip||{}).includes(it.uid) ? [] : this.bagsFor(it)).map(k=>el('button',{type:'button',text:'Put in '+this.bagLabel(k),
+        ...(Object.values(ch.equip||{}).includes(it.uid) ? [] : this.bagsFor(it)).map(k=>el('button',{type:'button',class:'putbtn',dataset:{bag:this.bagLabel(k)},text:'Put in '+this.bagLabel(k),
           onclick:()=>{ this.moveItem(it,count(),k); this.shop.open[k.uid]=true; close(); this.changed(); }})),
         this.bagOf(it) ? el('button',{type:'button',text:'Take out of '+itemName(this.bagOf(it)),title:'Back among your loose things',onclick:()=>{ this.moveItem(it,count(),null); close(); this.changed(); }}) : null,
         this.bagKind(it) && this.bagItems(it).length ? el('button',{type:'button',text:'Empty it out',title:'Take everything out of it, back among your loose things',onclick:()=>{ for(const x of [...this.bagItems(it)]) this.moveItem(x,x.qty,null); close(); this.changed(); }}) : null]),
       el('button',{type:'button',text:'Customize Item…',onclick:()=>{ close(); this.customizeItem(it); }}));
+    label();
     document.body.append(m);
     m.style.left=Math.min(ev.clientX, innerWidth-m.offsetWidth-8)+'px'; m.style.top=Math.min(ev.clientY, innerHeight-m.offsetHeight-8)+'px';
     setTimeout(()=>{ document.addEventListener('mousedown',outside,true); document.addEventListener('keydown',esc,true); },0);
