@@ -93,7 +93,8 @@ Power points and other limited uses (Character Sheet)
 
 Imperial / Metric
   The button next to Light/Dark shows every measurement in feet and pounds, or in meters and
-  kilograms (rounded to the nearest half). Areas on the grid ("a 5-foot radius") become squares.
+  kilograms (one decimal under 10 kg, otherwise to the nearest half). Areas on the grid
+  ("a 5-foot radius") become squares.
 
 Keys
   Ctrl + / Ctrl - / Ctrl 0   bigger / smaller / normal size
@@ -105,3 +106,9 @@ Program folder
   engine (Electron, MIT licence). The app itself is in resources\app; updates replace only
   that folder. (The version shown by the .exe's file properties is the engine's; the app's own
   version is at the foot of the Start page.)
+
+Legal
+  Open Compendium is unofficial Fan Content permitted under the Fan Content Policy. Not
+  approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the
+  Coast. ©Wizards of the Coast LLC.
+  The program contains no game content: it reads library files you already own.

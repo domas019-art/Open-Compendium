@@ -880,3 +880,4 @@ dialog.wspick .pkbody .wsplist{border-bottom:0;border-right:1px solid var(--line
 .kittog{background:none;border:0;padding:0 6px 0 0;font:inherit;color:var(--ink);cursor:pointer;width:1.4em;text-align:left}
 .shoptable td.kitin{padding-left:calc(12px + var(--depth,1)*20px)}
 .shoptable tr.kitrow td:first-child{font-weight:600}
+.fannote{font-size:11px;opacity:.55;text-align:right;margin:2px 4px 8px;line-height:1.4}

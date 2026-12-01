@@ -434,7 +434,7 @@ const Builder={
         el('div',{class:'cfolders'}, this.folderList(all), cards),
         el('p',{class:'muted small',text:'Characters are saved automatically, one file each, in the Characters folder next to the program; each folder here is a folder there. Deleted characters are moved to Characters\\Deleted. Drag a character onto a folder to move it. Tick “Killed” to move a fallen character to the Killed folder. You can also drag character files (.dnd4e or .json) onto this screen to import them.'})),
       this.importReport(),
-      this.versionLine()];
+      this.versionLine(), el('div',{class:'fannote',text:FAN_NOTICE})];
   },
 
   /* the version, and a small button that asks GitHub for a newer one (the only time the program goes online).

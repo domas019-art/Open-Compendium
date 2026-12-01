@@ -574,4 +574,53 @@ The movement provokes opportunity attacks as usual. After a charge you can't tak
     <specific name="Fewer On A Miss">1</specific>
     Assassin's Shroud: your shrouds on one enemy, up to four. They end with the encounter, or move to a new target.
   </RulesElement>
+  <!-- Kits made of other gear: the builder library's id of the kit, and of what it holds (one of each entry; an entry
+       sold in bundles, two sunrods or ten pitons, gives the whole bundle). The program opens a kit into these items. -->
+  <RulesElement name="Adventurer&apos;s Kit" type="Kit" internal-id="ID_OCC_KIT_1" source="Open Compendium Core">
+    <specific name="Item">ID_FMP_GEAR_1</specific>
+    <specific name="Contents">ID_FMP_GEAR_2, ID_FMP_GEAR_4, ID_FMP_GEAR_5, ID_FMP_GEAR_6, ID_FMP_GEAR_7, ID_FMP_GEAR_8, ID_FMP_GEAR_9, ID_FMP_GEAR_10</specific>
+  </RulesElement>
+  <RulesElement name="Climber&apos;s Kit" type="Kit" internal-id="ID_OCC_KIT_2" source="Open Compendium Core">
+    <specific name="Item">ID_FMP_GEAR_20</specific>
+    <specific name="Contents">ID_FMP_GEAR_21, ID_FMP_GEAR_22, ID_FMP_GEAR_23</specific>
+  </RulesElement>
+  <RulesElement name="Charlatan&apos;s Kit" type="Kit" internal-id="ID_OCC_KIT_3" source="Open Compendium Core">
+    <specific name="Item">ID_FMP_GEAR_148</specific>
+    <specific name="Contents">ID_FMP_GEAR_149, ID_FMP_GEAR_150, ID_FMP_GEAR_97, ID_FMP_GEAR_151, ID_FMP_GEAR_152, ID_FMP_GEAR_99</specific>
+  </RulesElement>
+  <RulesElement name="Delver&apos;s Kit" type="Kit" internal-id="ID_OCC_KIT_4" source="Open Compendium Core">
+    <specific name="Item">ID_FMP_GEAR_154</specific>
+    <specific name="Contents">ID_FMP_GEAR_96, ID_FMP_GEAR_155, ID_FMP_GEAR_156, ID_FMP_GEAR_157, ID_FMP_GEAR_158, ID_FMP_GEAR_159, ID_FMP_GEAR_160</specific>
+  </RulesElement>
+  <RulesElement name="Devotee&apos;s Kit" type="Kit" internal-id="ID_OCC_KIT_5" source="Open Compendium Core">
+    <specific name="Item">ID_FMP_GEAR_161</specific>
+    <specific name="Contents">ID_FMP_GEAR_162, ID_FMP_GEAR_163, ID_FMP_GEAR_164, ID_FMP_GEAR_165, ID_FMP_GEAR_166</specific>
+  </RulesElement>
+  <RulesElement name="Sage&apos;s Kit" type="Kit" internal-id="ID_OCC_KIT_6" source="Open Compendium Core">
+    <specific name="Item">ID_FMP_GEAR_169</specific>
+    <specific name="Contents">ID_FMP_GEAR_170, ID_FMP_GEAR_171, ID_FMP_GEAR_172, ID_FMP_GEAR_173, ID_FMP_GEAR_174, ID_FMP_GEAR_175</specific>
+  </RulesElement>
+  <RulesElement name="Traveler&apos;s Kit" type="Kit" internal-id="ID_OCC_KIT_7" source="Open Compendium Core">
+    <specific name="Item">ID_FMP_GEAR_223</specific>
+    <specific name="Contents">ID_FMP_GEAR_95, ID_FMP_GEAR_176, ID_FMP_GEAR_116, ID_FMP_GEAR_177, ID_FMP_GEAR_178, ID_FMP_GEAR_179</specific>
+  </RulesElement>
+  <!-- Storage: items other items can be put in. Carried: what is in it counts toward the load. Extradimensional: it
+       doesn't (a bag of holding; Weight is the bag's own, from its description). Vehicle: not carried at all. -->
+  <RulesElement name="Carried storage" type="Storage" internal-id="ID_OCC_STORAGE_CARRIED" source="Open Compendium Core">
+    <specific name="Kind">carried</specific>
+    <specific name="Items">ID_FMP_GEAR_2, ID_FMP_GEAR_6, ID_FMP_GEAR_19, ID_FMP_GEAR_158, ID_FMP_GEAR_236, ID_FMP_MAGIC_ITEM_7083, ID_DUNG219_2, ID_FMP_MAGIC_ITEM_3865, ID_FMP_MAGIC_ITEM_3878, ID_TIV_MAGIC_ITEM_MME_WONDROUS_1-1</specific>
+  </RulesElement>
+  <RulesElement name="Extradimensional storage, 1 lb" type="Storage" internal-id="ID_OCC_STORAGE_EXTRA_1LB" source="Open Compendium Core">
+    <specific name="Kind">extradimensional</specific>
+    <specific name="Weight">1</specific>
+    <specific name="Items">ID_FMP_MAGIC_ITEM_1119, ID_FMP_MAGIC_ITEM_1128, ID_TIV_MAGIC_ITEM_MME_WONDROUS_32-1</specific>
+  </RulesElement>
+  <RulesElement name="Extradimensional storage" type="Storage" internal-id="ID_OCC_STORAGE_EXTRA" source="Open Compendium Core">
+    <specific name="Kind">extradimensional</specific>
+    <specific name="Items">ID_FMP_MAGIC_ITEM_1130, ID_TIV_MAGIC_ITEM_DUNGEON207-1</specific>
+  </RulesElement>
+  <RulesElement name="Vehicles" type="Storage" internal-id="ID_OCC_STORAGE_VEHICLE" source="Open Compendium Core">
+    <specific name="Kind">vehicle</specific>
+    <specific name="Items">ID_FMP_GEAR_46, ID_FMP_GEAR_47, ID_FMP_GEAR_48, ID_FMP_GEAR_49, ID_TIV_GEAR_DRAGONMAGAZINE412-1, ID_TIV_GEAR_DRAGONMAGAZINE412-2, ID_TIV_GEAR_DRAGONMAGAZINE412-3, ID_TIV_GEAR_DRAGONMAGAZINE412-4, ID_TIV_GEAR_DRAGONMAGAZINE412-5, ID_TIV_GEAR_DRAGONMAGAZINE412-6, ID_TIV_GEAR_DRAGONMAGAZINE412-7, ID_OC_GEAR_WHOOSHWAGON</specific>
+  </RulesElement>
 </D20Rules>

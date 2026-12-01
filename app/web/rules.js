@@ -193,6 +193,7 @@ let RESOURCE_POOLS=[];
    magic item value tables, Charge and Unarmed, combat actions, conditions, durations, Optional Details, the full
    names of the compendium's book codes and renamed builder books. Without the file these are simply empty. */
 const CORE_FALLBACK_XP=[];
+let CORE_KITS={}, CORE_STORAGE={};
 let CORE_LOADED=false;   // false: no core library was found (the program says so)
 function applyCore(list){
   list=Array.isArray(list)?list:[];
@@ -233,6 +234,9 @@ function applyCore(list){
       shortRest:sp2(o,'Short Rest'), extendedRest:sp2(o,'Extended Rest'), tip:(o.text||'').trim(),
       damage:dmg, unit:sp2(o,'Unit')||'point', unitPlural:sp2(o,'Units')||(sp2(o,'Unit')||'point')+'s', missLess:+sp2(o,'Fewer On A Miss')||0};
   });
+  // kits made of other gear, and storage (bags, a bag of holding, vehicles): by the builder library's ids
+  CORE_KITS={}; for(const o of of('Kit')){ const id=sp2(o,'Item').trim(); if(id) CORE_KITS[id]=strs(sp2(o,'Contents')); }
+  CORE_STORAGE={}; for(const o of of('Storage')) for(const id of strs(sp2(o,'Items'))) CORE_STORAGE[id]={kind:sp2(o,'Kind').trim().toLowerCase(), weight:sp2(o,'Weight').trim()};
   BOOK_NAMES={}; for(const o of of('Book')) if(sp2(o,'Code')) BOOK_NAMES[sp2(o,'Code')]=o.name;
   RENAMED_BOOKS={}; for(const o of of('Renamed Book')) if(sp2(o,'Old Name')) RENAMED_BOOKS[sp2(o,'Old Name')]=o.name;
 }
@@ -697,9 +701,9 @@ function customBase(b,d){ const k=b.id+'|'+d; let o=_customBase.get(k); if(!o){ 
 // how many pieces a library entry is sold as ("count": 2 sunrods, 30 arrows); the character's quantity counts pieces
 const itemPieces=e=>Math.max(1,Math.round(+String(e?.spec?.['count']||'1').trim()||1));
 // storage the library marks ("_Storage"): carried, extradimensional (a bag of holding) or vehicle; '' for anything else
-const storageOf=it=>{ for(const e of itemEls(it||{})){ const k=String(e.spec?.['_Storage']||'').trim().toLowerCase(); if(k) return k; } return ''; };
+const storageOf=it=>{ for(const e of itemEls(it||{})){ const k=String(e.spec?.['_Storage']||'').trim().toLowerCase()||CORE_STORAGE[e.id]?.kind; if(k) return k; } return ''; };
 // a kit made of other gear (the library lists them: "_Kit Contents"), e.g. the Adventurer's Kit
-const kitContents=e=>String(e?.spec?.['_Kit Contents']||'').split(',').map(x=>x.trim()).filter(x=>x && RULES.db.els[x]);
+const kitContents=e=>(e?.spec?.['_Kit Contents'] ? String(e.spec['_Kit Contents']).split(',') : CORE_KITS[e?.id]||[]).map(x=>x.trim()).filter(x=>x && RULES.db.els[x]);
 const DAMAGE_DICE=['1d3','1d4','1d6','1d8','2d4','1d10','1d12','2d6','2d8','1d20','2d10','2d12'];
 function itemName(it){
   if(it?.custom?.name) return it.custom.name;     // renamed by the player (Customize Item, as in the original)
@@ -783,7 +787,8 @@ function fmtMoney(cp){
 const itemWeight=it=>{ if(it?.kit) return 0;     // a kit weighs what is in it (each item counted on its own)
   if(it?.custom && it.custom.weight!=null && it.custom.weight!=='') return +it.custom.weight||0;
   // an entry sold in bundles ("Sunrod", 2 for 2 lb): each piece weighs its share
-  const {base,magic}=itemParts(it), e=base||magic; return (+(sp(e,'Weight').replace(/[^\d.]/g,''))||0)/itemPieces(e); };
+  const {base,magic}=itemParts(it), e=base||magic; const w=sp(e,'Weight')||CORE_STORAGE[e?.id]?.weight||'';
+  return (+(String(w).replace(/[^\d.]/g,''))||0)/itemPieces(e); };
 
 /* "requires" written as WearingOffHandLightBlade&WearingRod: a list of "wearing" conditions (one we can't check never holds) */
 function wearingReq(r){
