@@ -575,7 +575,7 @@ Object.assign(Builder,{
     const outside=e=>{ if(!m.contains(e.target)) close(); }, esc=e=>{ if(e.key==='Escape') close(); };
     const n=el('b',{text:'1'}), qty=Math.max(1,it.qty||1), ch=this.ch;
     const each=this.itemValue(it);
-    const count=()=>range?+range.value:1, price=p=>Math.floor(each*p/100)*count();
+    const count=()=>range?+range.value:1, price=p=>Math.floor(each*p/100*count()+1e-9);     // rounded down once for the lot: 30 arrows at 20% are 2 sp, not 30 × nothing
     // selling several at once (not in the original): the same amount as the slider, at 20%, 50% or 100%
     const sells=[20,50,100].map(p=>el('button',{type:'button',class:'sellbtn',onclick:()=>{ const k=count(), v=price(p);
       ch.money=(ch.money||0)+v; this.removeSome(it,k); this.shopMsg=`Sold ${k>1?k+' × ':''}${itemName(it)} for ${fmtMoney(v)}.`; close(); this.changed(); }}));

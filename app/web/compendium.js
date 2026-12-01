@@ -1,6 +1,6 @@
 "use strict";
 const $ = s => document.querySelector(s);
-const APP_VERSION = '1.36';
+const APP_VERSION = '1.37';
 // Wizards of the Coast's Fan Content Policy asks fan projects to show this notice
 const FAN_NOTICE = 'Open Compendium is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.';
 let lib = {};      // raw data per category: {cols, rows, index, data, hay}
