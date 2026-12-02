@@ -882,3 +882,24 @@ dialog.wspick .pkbody .wsplist{border-bottom:0;border-right:1px solid var(--line
 .shoptable tr.kitrow td:first-child{font-weight:600}
 .fannote{font-size:11px;opacity:.55;text-align:right;margin:2px 4px 8px;line-height:1.4}
 .itemmenu .amount{padding:6px 10px 8px;border-bottom:1px solid var(--line,rgba(127,127,127,.25));margin-bottom:4px}
+/* compendium: search box with the bookmarks button beside it; movable, resizable columns; bookmark groups */
+#controls input[type=search]{flex:1 1 60%}
+#bmBtn{flex:0 0 auto}
+#bmBtn.on{background:var(--sel)}
+th .colgrip{position:absolute;top:0;right:0;width:7px;height:100%;cursor:col-resize}
+th .colgrip:hover{background:var(--line)}
+th.drop{box-shadow:inset 2px 0 0 var(--accent,#c44)}
+th.dragging{opacity:.5}
+tr.bmgroup td{background:var(--panel);padding-top:12px;border-bottom:2px solid var(--line)}
+tr.bmgroup.drop td{background:var(--sel)}
+tr.bmgroup .linkbtn{margin-left:8px;font-size:12px}
+.bmname{font:inherit;font-weight:600;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+td.bmtools{padding:8px 12px}
+/* dragging rows to rearrange them (bookmarks, inventory): a line shows where it will land */
+tr.drop td{box-shadow:inset 0 2px 0 var(--accent,#c44)}
+tr.dropafter td{box-shadow:inset 0 -2px 0 var(--accent,#c44)}
+tr.dropinto td{background:var(--sel);box-shadow:inset 0 0 0 1px var(--accent,#c44)}
+tr.bmgroup.drop td{box-shadow:inset 0 2px 0 var(--accent,#c44)}
+tr.dragging{opacity:.45}
+tr[draggable=true]{cursor:grab}
+.grip{color:var(--muted,#888);cursor:grab;letter-spacing:-2px;margin-right:4px}

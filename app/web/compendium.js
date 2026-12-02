@@ -1,20 +1,30 @@
 "use strict";
 const $ = s => document.querySelector(s);
-const APP_VERSION = '1.37';
+const APP_VERSION = '1.39';
 // Wizards of the Coast's Fan Content Policy asks fan projects to show this notice
 const FAN_NOTICE = 'Open Compendium is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.';
 let lib = {};      // raw data per category: {cols, rows, index, data, hay}
 let views = {};    // what the list shows: every category plus "*" (Everything)
 const ALL = '*';
 const MOUNT = '~mount';     // a view, not a category: monsters with the mount keyword and the player mounts among the companions
+const TERRAIN = '~terrain'; // a view: the trap category's terrain (the rest stay as traps and hazards)
+const BMARKS = '~bookmarks';// the player's bookmarks, in their own groups
 const S = {cat:null, q:'', full:false, filters:{}, sort:{col:'Name',dir:1}, limit:300, sel:null,
-           lowCache:{}, meta:{}, terms:null, hidden:new Set(), books:[]};
+           lowCache:{}, meta:{}, terms:null, hidden:new Set(), books:[], colPrefs:{}};
 
 /* ---------- settings that survive restarts ---------- */
 const SETKEY = 'open-compendium-settings';
 function loadSettings(){ try{ const o=JSON.parse(localStorage.getItem(SETKEY)||'{}');
-  if(o.sort && o.sort.col) S.sort=o.sort; if(Array.isArray(o.hiddenBooks)) S.hidden=new Set(o.hiddenBooks); }catch(e){} }
-function saveSettings(){ try{ localStorage.setItem(SETKEY, JSON.stringify({sort:S.sort, hiddenBooks:[...S.hidden]})); }catch(e){} }
+  if(o.sort && o.sort.col) S.sort=o.sort; if(Array.isArray(o.hiddenBooks)) S.hidden=new Set(o.hiddenBooks);
+  if(o.colPrefs && typeof o.colPrefs==='object') S.colPrefs=o.colPrefs; }catch(e){} }
+// colPrefs: per list, the order and widths the player dragged its columns to
+function saveSettings(){ try{ localStorage.setItem(SETKEY, JSON.stringify({sort:S.sort, hiddenBooks:[...S.hidden], colPrefs:S.colPrefs})); }catch(e){} }
+/* bookmarks: groups the player names, each holding entries as "category:id" */
+const BMKEY = 'open-compendium-bookmarks';
+function loadBookmarks(){ try{ const o=JSON.parse(localStorage.getItem(BMKEY)||'null'); if(o && Array.isArray(o.groups) && o.groups.length) return o; }catch(e){}
+  return {groups:[{name:'Bookmarks', items:[]}]}; }
+S.bm=loadBookmarks();
+function saveBookmarks(){ try{ localStorage.setItem(BMKEY, JSON.stringify(S.bm)); }catch(e){} }
 loadSettings();
 
 /* ---------- reading the library files (they are parsed, never executed) ---------- */
@@ -245,10 +255,21 @@ async function libraryChangedBar(){
 async function wipe(){ try{ const db=await idb(); await new Promise(res=>{ const t=db.transaction('kv','readwrite'); t.objectStore('kv').delete('library'); t.objectStore('kv').delete('rules'); t.oncomplete=res; }); }catch(e){} }
 
 /* ---------- helpers ---------- */
-const CAT_LABEL = {[ALL]:'Everything', [MOUNT]:'Mount', epicdestiny:'Epic Destiny', paragonpath:'Paragon Path', monstertemplate:'Monster Template', monstertheme:'Monster Theme'};
+const CAT_LABEL = {[ALL]:'Everything', [MOUNT]:'Mount', [TERRAIN]:'Terrain', [BMARKS]:'Bookmarks', epicdestiny:'Epic Destiny', paragonpath:'Paragon Path', monstertemplate:'Monster Template', monstertheme:'Monster Theme'};
 const catLabel = c => CAT_LABEL[c] || c.charAt(0).toUpperCase()+c.slice(1);
 const nameCol = c => Math.max(0, c.cols.indexOf('Name'));
 const srcCol = c => c.cols.findIndex(x=>/^source/i.test(x));
+// column headings as words: the library's "CombatRole" is "Role", "GroupRole" is "Group"
+const COL_LABEL = {CombatRole:'Role', GroupRole:'Group', RoleName:'Role', PowerSourceText:'Power Source', KeyAbilities:'Key Abilities',
+  DescriptionAttribute:'Ability Scores', ComponentCost:'Component Cost', KeySkillDescription:'Key Skill', ClassName:'Class', SourceBook:'Source'};
+const colLabel = (c,col) => col==='CreatureType' ? (c.cols.includes('Type') ? 'Creature' : 'Type') : COL_LABEL[col] || String(col).replace(/([a-z])([A-Z])/g,'$1 $2');
+// the columns a list shows, in the player's order (the ID and the source books are not shown: the Books button filters by book)
+function shownCols(c,cat=S.cat){
+  const sc=srcCol(c), o=S.colPrefs[cat]?.order;
+  const base=c.cols.map((col,i)=>({col,i})).filter(x=>x.col!=='ID' && x.i!==sc && !(cat===TERRAIN && (x.col==='Level' || x.col==='XP')));   // terrain has neither
+  if(o) base.sort((a,b)=>{ const x=o.indexOf(a.col), y=o.indexOf(b.col); return (x<0?99:x)-(y<0?99:y) || a.i-b.i; });
+  return base;
+}
 const tokens = v => String(v).split(/,|\band\b|\bor\b|\//i).map(x=>x.trim()).filter(Boolean);
 const bookTokens = v => String(v).split(/[,;]/).map(x=>x.trim()).filter(Boolean);
 const NUM_RE = /\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?/;
@@ -275,6 +296,12 @@ function prepare(){
     c.rows=[...ids].map(id=>{ const h=/<h1[^>]*>(.*?)(<span|<\/h1>)/i.exec(c.data[id]||'');
       return [id, h ? h[1].replace(/<[^>]+>/g,'') : (c.index[id]||id).slice(0,50)]; });
   }
+  // monsters, traps and hazards: their XP, as the entry prints it ("Level 1 Skirmisher XP 100")
+  for(const cat of ['monster','trap']){ const c=lib[cat]; if(!c || !c.cols || c.cols.includes('XP')) continue;
+    const at=srcCol(c)<0 ? c.cols.length : srcCol(c);
+    c.cols=[...c.cols.slice(0,at),'XP',...c.cols.slice(at)];
+    c.rows=c.rows.map(r=>{ const m=/class=xp>[^<\d]*([\d,]+)/i.exec(c.data[r[0]]||''); return [...r.slice(0,at), m ? m[1].replace(/,/g,'') : '', ...r.slice(at)]; });
+  }
   for(const c of Object.values(lib)){
     // Some cells are lists like ["1+",1,16,6,...]: the first item is shown, the rest are other tiers (still searchable).
     { c.hay={}; c.hayAll={}; const ni=nameCol(c), sc=srcCol(c);
@@ -290,10 +317,10 @@ function prepare(){
   const all={cols:['ID','Name','Category','Level','SourceBook'], rows:[], hay:{}, ref:{}};
   for(const cat of Object.keys(lib).sort()){
     const c=lib[cat]; views[cat]=c;
-    const ni=nameCol(c), li=c.cols.indexOf('Level'), sc=srcCol(c), lbl=catLabel(cat);
+    const ni=nameCol(c), li=c.cols.indexOf('Level'), sc=srcCol(c), lbl=catLabel(cat), ti=cat==='trap' ? c.cols.indexOf('Type') : -1;
     for(const r of c.rows){
       const uid=cat+':'+r[0];
-      all.rows.push([uid, r[ni], lbl, li>=0 ? r[li] : '', sc>=0 ? r[sc] : '']);
+      all.rows.push([uid, r[ni], ti>=0 && /^terrain$/i.test(String(r[ti]).trim()) ? 'Terrain' : lbl, li>=0 ? r[li] : '', sc>=0 ? r[sc] : '']);
       all.hay[uid]=c.hay[r[0]]; (all.hayAll ||= {})[uid]=c.hayAll[r[0]]+searchNorm(lbl);
       all.ref[uid]=[cat,r[0]];
     }
@@ -310,6 +337,111 @@ function prepare(){
   pick('monster',(r,col)=>tokens(r[col('CreatureType')]).some(t=>/^mount$/i.test(t)),'Monster');
   pick('companion',(r,col)=>/^mount$/i.test(String(r[col('Type')]).trim()),'Companion');
   if(mt.rows.length) views[MOUNT]=mt;
+  // terrain gets its own list, as in the original compendium; the trap list keeps traps and hazards
+  if(lib.trap){ const c=lib.trap, ti=c.cols.indexOf('Type');
+    const part=keep=>{ const v={cols:c.cols, rows:[], hay:{}, hayAll:{}, ref:{}};
+      for(const r of c.rows){ if(!keep(/^terrain$/i.test(String(r[ti]).trim()))) continue; v.rows.push(r); v.hay[r[0]]=c.hay[r[0]]; v.hayAll[r[0]]=c.hayAll[r[0]]; v.ref[r[0]]=['trap',r[0]]; }
+      return v; };
+    if(ti>=0){ const ter=part(t=>t); if(ter.rows.length){ views[TERRAIN]=ter; views.trap=part(t=>!t); } } }
+  buildBookmarkView();
+}
+
+/* ---------- bookmarks ---------- */
+const bmKeyOf = listId => { const [cat,id]=where(listId); return cat+':'+id; };
+const bmGroupOf = key => S.bm.groups.find(g=>g.items.includes(key));
+function buildBookmarkView(){
+  const v={cols:['ID','Name','Category'], rows:[], hay:{}, ref:{}};
+  for(const g of S.bm.groups) for(const key of g.items){ const i=key.indexOf(':'), cat=key.slice(0,i), id=key.slice(i+1), c=lib[cat]; if(!c) continue;
+    const r=c.rows.find(x=>x[0]===id); if(!r) continue;
+    const ti=cat==='trap' ? c.cols.indexOf('Type') : -1;
+    v.rows.push([key, r[nameCol(c)], ti>=0 && /^terrain$/i.test(String(r[ti]).trim()) ? 'Terrain' : catLabel(cat)]); v.hay[key]=c.hay[id]; v.ref[key]=[cat,id]; }
+  views[BMARKS]=v;
+}
+function bookmarksChanged(){ saveBookmarks(); buildBookmarkView(); S.lowCache[BMARKS]=null; S.meta[BMARKS]=null; updateBmBtn(); if(S.cat===BMARKS) renderList(); }
+function updateBmBtn(){ const n=S.bm.groups.reduce((a,g)=>a+g.items.length,0), b=$('#bmBtn'); if(!b) return;
+  b.textContent=`★ Bookmarks${n?' '+n:''}`; b.classList.toggle('on',S.cat===BMARKS); }
+function bookmark(key,group){ for(const g of S.bm.groups) g.items=g.items.filter(k=>k!==key); if(group) group.items.push(key); bookmarksChanged(); }
+// right-click on an entry in any list: bookmark it, take the bookmark off, or move it to another group
+function rowMenu(ev,listId){
+  ev.preventDefault(); closeMenu();
+  const key=bmKeyOf(listId), g=bmGroupOf(key), groups=S.bm.groups;
+  const m=document.createElement('div'); m.className='ctxmenu'; m.id='compMenu';
+  const add=(text,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=text; b.onclick=()=>{ closeMenu(); fn(); }; m.append(b); };
+  if(!g){ if(groups.length===1) add('★ Bookmark',()=>bookmark(key,groups[0])); else groups.forEach(x=>add('★ Bookmark in '+x.name,()=>bookmark(key,x))); }
+  else { add('Remove the bookmark',()=>bookmark(key,null)); groups.filter(x=>x!==g).forEach(x=>add('Move to '+x.name,()=>bookmark(key,x))); }
+  document.body.append(m);
+  m.style.left=Math.min(ev.clientX, innerWidth-m.offsetWidth-8)+'px'; m.style.top=Math.min(ev.clientY, innerHeight-m.offsetHeight-8)+'px';
+}
+function closeMenu(){ document.getElementById('compMenu')?.remove(); }
+document.addEventListener('mousedown',e=>{ if(!e.target.closest('#compMenu')) closeMenu(); },true);
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeMenu(); });
+// the bookmark page: one block per group (rename it, delete it). Drag a bookmark anywhere into a group to move it there,
+// or between two bookmarks to put it in that place; drag a group's heading to move the whole group.
+function bmDrop(e,gi,beforeKey){
+  e.preventDefault(); document.querySelectorAll('.drop,.dropafter').forEach(x=>x.classList.remove('drop','dropafter'));
+  if(S.bmDrag){ const key=S.bmDrag; S.bmDrag=null; const to=S.bm.groups[gi]; if(!to) return;
+    for(const g of S.bm.groups) g.items=g.items.filter(k=>k!==key);
+    const at=beforeKey ? to.items.indexOf(beforeKey) : -1; to.items.splice(at<0 ? to.items.length : at, 0, key); bookmarksChanged(); return; }
+  if(S.bmGroupDrag!=null){ const from=S.bmGroupDrag; S.bmGroupDrag=null; if(from===gi) return;
+    const [g]=S.bm.groups.splice(from,1); S.bm.groups.splice(from<gi ? gi-1+(e.bmAfter?1:0) : gi+(e.bmAfter?1:0),0,g); bookmarksChanged(); }
+}
+function renderBookmarks(){
+  const v=V(BMARKS), qs=searchWords(S.q), frag=document.createDocumentFragment();
+  const byKey=Object.fromEntries(v.rows.map(r=>[r[0],r]));
+  let shown=0;
+  const top=document.createElement('tr'), tt=document.createElement('td'); tt.colSpan=2; tt.className='bmtools';
+  const ng=document.createElement('button'); ng.type='button'; ng.className='btn small'; ng.textContent='+ New group';
+  ng.onclick=()=>{ S.bm.groups.push({name:'New group', items:[]}); S.bmEdit=S.bm.groups.length-1; bookmarksChanged(); };
+  tt.append(ng, Object.assign(document.createElement('span'),{className:'muted small',textContent:'  Right-click an entry in any list to bookmark it. Drag bookmarks and groups to arrange them.'}));
+  top.append(tt); frag.append(top);
+  const dragging=()=>S.bmDrag || S.bmGroupDrag!=null;
+  S.bm.groups.forEach((g,gi)=>{
+    const head=document.createElement('tr'), th=document.createElement('td'); head.className='bmgroup'; th.colSpan=2;
+    if(S.bmEdit===gi){
+      const inp=document.createElement('input'); inp.type='text'; inp.value=g.name; inp.className='bmname';
+      const done=()=>{ g.name=inp.value.trim()||g.name; S.bmEdit=null; bookmarksChanged(); };
+      inp.onkeydown=e=>{ if(e.key==='Enter') done(); if(e.key==='Escape'){ S.bmEdit=null; renderList(); } }; inp.onblur=done;
+      th.append(inp); setTimeout(()=>{ inp.focus(); inp.select(); },0);
+    }else{
+      head.draggable=true; head.title='Drag to move the group';
+      head.addEventListener('dragstart',e=>{ S.bmGroupDrag=gi; S.bmDrag=null; e.dataTransfer.effectAllowed='move'; head.classList.add('dragging'); });
+      head.addEventListener('dragend',()=>{ S.bmGroupDrag=null; head.classList.remove('dragging'); });
+      th.append(Object.assign(document.createElement('span'),{className:'grip',textContent:'⋮⋮ '}), Object.assign(document.createElement('b'),{textContent:g.name}), Object.assign(document.createElement('span'),{className:'muted small',textContent:'  '+g.items.filter(k=>byKey[k]).length}));
+      const rn=document.createElement('button'); rn.type='button'; rn.className='linkbtn'; rn.textContent='Rename'; rn.onclick=e=>{ e.stopPropagation(); S.bmEdit=gi; renderList(); };
+      th.append(' ', rn);
+      if(S.bm.groups.length>1){ const del=document.createElement('button'); del.type='button'; del.className='linkbtn'; del.textContent='Delete group';
+        del.title=g.items.length ? 'Its bookmarks move to '+S.bm.groups[gi?0:1].name : '';
+        del.onclick=e=>{ e.stopPropagation(); const to=S.bm.groups[gi?0:1]; to.items.push(...g.items); S.bm.groups.splice(gi,1); bookmarksChanged(); };
+        th.append(' ', del); }
+    }
+    // dropping on the heading: a bookmark goes to the top of this group; a group goes before (upper half) or after this one
+    head.addEventListener('dragover',e=>{ if(!dragging()) return; e.preventDefault(); const after=S.bmGroupDrag!=null && e.offsetY>head.offsetHeight/2;
+      head.classList.toggle('drop',!after); head.classList.toggle('dropafter',after); });
+    head.addEventListener('dragleave',()=>head.classList.remove('drop','dropafter'));
+    head.addEventListener('drop',e=>{ e.bmAfter=S.bmGroupDrag!=null && e.offsetY>head.offsetHeight/2; bmDrop(e,gi,S.bmDrag ? g.items.find(k=>byKey[k]) : null); });
+    head.append(th); frag.append(head);
+    const rows=g.items.map(k=>byKey[k]).filter(Boolean).filter(r=>!qs.length || wordsIn(qs,v.hay[r[0]] ?? searchNorm(r[1])));
+    rows.forEach((r,ri)=>{ shown++;
+      const tr=document.createElement('tr'); tr.className='row'+(r[0]===S.sel?' on':''); tr.draggable=true;
+      for(const x of [r[1],r[2]]){ const td=document.createElement('td'); td.textContent=x; tr.append(td); }
+      tr.onclick=()=>{ S.sel=r[0]; document.querySelectorAll('tr.row.on').forEach(e=>e.classList.remove('on')); tr.classList.add('on'); showEntry(r[0]); };
+      tr.oncontextmenu=ev=>rowMenu(ev,r[0]);
+      tr.addEventListener('dragstart',e=>{ S.bmDrag=r[0]; S.bmGroupDrag=null; e.dataTransfer.effectAllowed='move'; tr.classList.add('dragging'); });
+      tr.addEventListener('dragend',()=>{ S.bmDrag=null; tr.classList.remove('dragging'); });
+      // dropping on a bookmark: before it (upper half) or after it (lower half); a group dropped here goes after this group
+      tr.addEventListener('dragover',e=>{ if(!dragging()) return; e.preventDefault(); const after=S.bmGroupDrag!=null || e.offsetY>tr.offsetHeight/2;
+        tr.classList.toggle('drop',!after); tr.classList.toggle('dropafter',after); });
+      tr.addEventListener('dragleave',()=>tr.classList.remove('drop','dropafter'));
+      tr.addEventListener('drop',e=>{ e.bmAfter=true; const after=e.offsetY>tr.offsetHeight/2; bmDrop(e,gi, after ? (rows[ri+1]?.[0] || null) : r[0]); });
+      frag.append(tr);
+    });
+    if(!rows.length){ const tr=document.createElement('tr'), td=document.createElement('td'); td.colSpan=2; td.className='muted small'; td.textContent=g.items.length&&qs.length?'Nothing here matches the search.':'Empty. Drag bookmarks here.';
+      tr.addEventListener('dragover',e=>{ if(dragging()){ e.preventDefault(); tr.classList.add('drop'); } }); tr.addEventListener('dragleave',()=>tr.classList.remove('drop'));
+      tr.addEventListener('drop',e=>{ e.bmAfter=true; bmDrop(e,gi,null); });
+      tr.append(td); frag.append(tr); }
+  });
+  $('#count').textContent=`${shown} bookmark${shown===1?'':'s'}`;
+  $('#tbody').replaceChildren(frag);
 }
 
 function lowIndex(cat){
@@ -337,9 +469,11 @@ function meta(cat){
 }
 
 function filterOptions(cat){
+  if(cat===BMARKS) return [];
   const c=V(cat), mt=meta(cat), sc=srcCol(c), out=[];
   c.cols.forEach((col,i)=>{
     if(col==='ID'||col==='Name'||i===sc) return;
+    if(cat===TERRAIN && (col==='Level' || col==='XP')) return;
     if(mt[i].numeric){
       const set=new Set(); c.rows.forEach(r=>{ const n=startNum(r[i]); if(n!==null) set.add(n); });
       const keys=[...set].sort((a,b)=>a-b);
@@ -456,7 +590,7 @@ function start(){
   const want=S.tab || 'builder';          // the program always opens on the Character Builder
   showTab(!hasComp ? 'builder' : (want==='builder' && !hasRules ? 'comp' : want));
   if(!hasComp) return;
-  const cats=[ALL, ...[...Object.keys(lib), ...(views[MOUNT] ? [MOUNT] : [])].sort((a,b)=>catLabel(a).localeCompare(catLabel(b)))];
+  const cats=[ALL, ...[...Object.keys(lib), ...(views[MOUNT] ? [MOUNT] : []), ...(views[TERRAIN] ? [TERRAIN] : [])].sort((a,b)=>catLabel(a).localeCompare(catLabel(b)))];
   $('#cats').replaceChildren(...cats.map(cat=>{
     const b=document.createElement('button'); b.type='button';
     b.innerHTML='<span></span><small></small>';
@@ -482,15 +616,34 @@ function showTab(t){
   if(t==='brew') Workshop.show();
 }
 
+/* the headings: click to sort; drag a heading onto another to move its column; drag its right edge to change the width
+   (remembered for each list) */
 function renderHead(){
-  const c=V(S.cat), tr=document.createElement('tr'), sp=sortSpec(c);
-  c.cols.forEach(col=>{
-    if(col==='ID') return;
-    const th=document.createElement('th');
-    th.textContent = col + (col===sp.col ? (sp.dir>0 ? ' ▲' : ' ▼') : '');
-    th.onclick=()=>{ S.sort={col, dir: col===sp.col ? -sp.dir : 1}; saveSettings(); renderHead(); renderList(); };
-    tr.append(th);
-  });
+  const c=V(S.cat), tr=document.createElement('tr'), sp=sortSpec(c), cat=S.cat;
+  if(cat===BMARKS){ for(const t of ['Name','Category']){ const th=document.createElement('th'); th.textContent=t; th.style.cursor='default'; tr.append(th); } $('#thead').replaceChildren(tr); return; }
+  const pref=()=>(S.colPrefs[cat] ||= {});
+  for(const {col} of shownCols(c)){
+    const th=document.createElement('th'); th.dataset.col=col;
+    th.textContent = colLabel(c,col) + (col===sp.col ? (sp.dir>0 ? ' ▲' : ' ▼') : '');
+    const w=S.colPrefs[cat]?.w?.[col]; if(w){ th.style.width=w+'px'; th.style.minWidth=w+'px'; th.style.maxWidth=w+'px'; }
+    th.onclick=()=>{ if(S.colBusy) return; S.sort={col, dir: col===sp.col ? -sp.dir : 1}; saveSettings(); renderHead(); renderList(); };
+    th.draggable=true; th.title='Click to sort. Drag to move the column; drag its right edge to make it wider or narrower.';
+    th.addEventListener('dragstart',e=>{ if(S.colBusy){ e.preventDefault(); return; } S.colDrag=col; e.dataTransfer.effectAllowed='move'; th.classList.add('dragging'); });
+    th.addEventListener('dragend',()=>{ S.colDrag=null; th.classList.remove('dragging'); });
+    th.addEventListener('dragover',e=>{ if(S.colDrag && S.colDrag!==col){ e.preventDefault(); th.classList.add('drop'); } });
+    th.addEventListener('dragleave',()=>th.classList.remove('drop'));
+    th.addEventListener('drop',e=>{ e.preventDefault(); th.classList.remove('drop'); const from=S.colDrag; if(!from || from===col) return;
+      const order=shownCols(c).map(x=>x.col).filter(x=>x!==from); order.splice(order.indexOf(col)+(e.offsetX>th.offsetWidth/2?1:0),0,from);
+      pref().order=order; saveSettings(); renderHead(); renderList(); });
+    const grip=document.createElement('span'); grip.className='colgrip';
+    grip.onmousedown=e=>{ e.preventDefault(); e.stopPropagation(); S.colBusy=true; const x0=e.clientX, w0=th.offsetWidth;
+      const mv=ev=>{ const nw=Math.max(40,Math.round(w0+ev.clientX-x0)); th.style.width=th.style.minWidth=th.style.maxWidth=nw+'px'; };
+      const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up);
+        (pref().w ||= {})[col]=th.offsetWidth; saveSettings(); setTimeout(()=>{ S.colBusy=false; },0); renderList(); };
+      document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); };
+    grip.ondblclick=e=>{ e.stopPropagation(); if(S.colPrefs[cat]?.w) delete S.colPrefs[cat].w[col]; saveSettings(); renderHead(); renderList(); };
+    th.append(grip); tr.append(th);
+  }
   $('#thead').replaceChildren(tr);
 }
 
@@ -501,18 +654,18 @@ function emptyDetail(){
 function selectCat(cat){
   S.cat=cat; S.q=''; S.filters={}; S.limit=300; S.sel=null;      // sorting and book choices deliberately persist
   $('#q').value=''; $('#full').checked=false; S.full=false; closePop();
-  document.querySelectorAll('#cats button').forEach(b=>b.classList.toggle('on',b.dataset.cat===cat));
+  document.querySelectorAll('#cats button').forEach(b=>b.classList.toggle('on',b.dataset.cat===cat)); updateBmBtn();
   $('#filters').replaceChildren(...filterOptions(cat).map(f=>{
     if(f.range){
-      const w=document.createElement('span'); w.className='range'; w.title=f.col;
+      const w=document.createElement('span'); w.className='range'; w.title=colLabel(V(cat),f.col);
       const lo=document.createElement('input'), hi=document.createElement('input');
-      lo.type=hi.type='number'; lo.placeholder=f.col+' min'; hi.placeholder=f.col+' max';
+      const lb=colLabel(V(cat),f.col); lo.type=hi.type='number'; lo.placeholder=lb+' min'; hi.placeholder=lb+' max';
       const upd=()=>{ const mn=lo.value===''?null:Number(lo.value), mx=hi.value===''?null:Number(hi.value);
         S.filters[f.i]=(mn==null && mx==null) ? '' : {min:mn,max:mx}; S.limit=300; renderList(); };
       lo.oninput=hi.oninput=upd; w.append(lo,hi); return w;
     }
-    const s=document.createElement('select'); s.title=f.col;
-    s.add(new Option(`${f.col}: all`,''));
+    const s=document.createElement('select'); s.title=colLabel(V(cat),f.col);
+    s.add(new Option(`${colLabel(V(cat),f.col)}: all`,''));
     f.keys.forEach(k=>s.add(new Option(String(k),String(k))));
     s.onchange=()=>{ S.filters[f.i]=s.value; S.limit=300; renderList(); };
     return s;
@@ -522,23 +675,27 @@ function selectCat(cat){
 }
 
 function renderList(){
-  const c=V(S.cat), rows=visibleRows(), mt=meta(S.cat), sc=srcCol(c);
+  if(S.cat===BMARKS) return renderBookmarks();
+  const c=V(S.cat), rows=visibleRows(), mt=meta(S.cat), sc=srcCol(c), cols=shownCols(c), w=S.colPrefs[S.cat]?.w||{};
   const shown=rows.slice(0,S.limit);
   $('#count').textContent=`${rows.length} of ${activeCount(c)}` + (rows.length>shown.length ? ` — showing ${shown.length}` : '');
   const frag=document.createDocumentFragment();
   for(const r of shown){
     const tr=document.createElement('tr'); tr.className='row'+(r[0]===S.sel?' on':'');
-    r.forEach((v,i)=>{ if(c.cols[i]==='ID') return; const td=document.createElement('td');
-      const n=mt[i].numeric ? startNum(v) : null;
-      if(i===sc && v){ const d=document.createElement('div'); d.className='srccell'; d.textContent=v; td.title=bookTokens(v).map(bookLabel).join('\n'); td.append(d); }   // long source lists: two lines, the rest on hover
-      else td.textContent = n===null ? v : String(n);
-      tr.append(td); });
+    for(const {col,i} of cols){ const v=r[i], td=document.createElement('td');
+      // prices keep their coins ("360+ gp", "5 sp"); other number columns show the number
+      const money=mt[i].numeric && /\b(gp|sp|cp|pp|ad)\b/i.test(String(v));
+      const n=mt[i].numeric && !money ? startNum(v) : null;
+      td.textContent = money ? String(v).replace(/\b(GP|SP|CP|PP|AD)\b/g,x=>x.toLowerCase()) : n===null ? v : String(n);
+      if(w[col]){ td.style.maxWidth=w[col]+'px'; td.style.overflow='hidden'; td.style.textOverflow='ellipsis'; td.title=String(v); }
+      tr.append(td); }
+    tr.oncontextmenu=ev=>rowMenu(ev,r[0]);
     tr.onclick=()=>{ S.sel=r[0]; document.querySelectorAll('tr.row.on').forEach(e=>e.classList.remove('on')); tr.classList.add('on'); showEntry(r[0]); };
     frag.append(tr);
   }
   if(rows.length>shown.length){
     const tr=document.createElement('tr'), td=document.createElement('td');
-    td.colSpan=c.cols.length; td.style.textAlign='center'; td.style.cursor='pointer'; td.textContent='Show more…';
+    td.colSpan=cols.length; td.style.textAlign='center'; td.style.cursor='pointer'; td.textContent='Show more…';
     tr.onclick=()=>{ S.limit+=500; renderList(); }; tr.append(td); frag.append(tr);
   }
   $('#tbody').replaceChildren(frag);
@@ -836,6 +993,8 @@ function showEntry(id){
 
 /* ---------- wiring ---------- */
 $('#q').oninput=e=>{ S.q=e.target.value; S.limit=300; renderList(); };
+$('#bmBtn').onclick=()=>selectCat(BMARKS);
+updateBmBtn();
 $('#full').onchange=e=>{ S.full=e.target.checked; renderList(); };
 // the newer monster math: remembered between visits; the shown entry is drawn again
 try{ S.newMath=localStorage.getItem('open-compendium-newmath')==='1'; }catch(e){ S.newMath=false; }

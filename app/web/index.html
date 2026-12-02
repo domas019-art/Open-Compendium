@@ -34,6 +34,7 @@ try{ document.documentElement.dataset.theme=localStorage.getItem('open-compendiu
   <section id="mid">
     <div id="controls">
       <input type="search" id="q" placeholder="Search…">
+      <button class="btn" id="bmBtn" type="button" title="Your bookmarks. Right-click an entry in any list to bookmark it.">★ Bookmarks</button>
       <div class="togglerow">
         <label title="Also look inside the full text of every entry, not just the columns shown in the list"><input type="checkbox" id="full"> search inside entries too</label>
         <label id="mathLbl" title="Show older monsters with the newer monster math (Monster Manual 3 damage; Monster Manual 2 elites and solos). The rules are in the core library. The entries themselves are not changed."><input type="checkbox" id="newMath"> newer monster math</label>
@@ -100,6 +101,6 @@ try{ document.documentElement.dataset.theme=localStorage.getItem('open-compendiu
 <script src="homebrew.js"></script>
 <script src="importer.js"></script>
 <script src="units.js"></script>
-<script>document.getElementById('appTitle').title='Version '+APP_VERSION; document.getElementById('compVer').textContent='Open Compendium '+APP_VERSION;</script>
+<script>document.getElementById('appTitle').title='Version '+APP_VERSION; document.getElementById('compVer').textContent='Open Compendium '+APP_VERSION+'. '+FAN_NOTICE;</script>
 </body>
 </html>

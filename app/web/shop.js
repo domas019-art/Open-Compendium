@@ -517,6 +517,31 @@ Object.assign(Builder,{
   bagsFor(it){ const inside=new Set(this.bagKind(it) ? this.allInside(it).map(x=>x.uid) : []);
     return (this.ch.items||[]).filter(b=>this.bagKind(b) && b!==it && b.uid!==it.in && !inside.has(b.uid) && !b.freebie); },
   bagLabel(b){ const same=(this.ch.items||[]).filter(x=>this.bagKind(x) && itemName(x)===itemName(b)); return itemName(b)+(same.length>1?' ('+(same.indexOf(b)+1)+')':''); },
+  // dragging items around the inventory: not onto itself, and a bag not into itself or a bag inside it
+  canDrop(uid,target,mode){
+    const it=(this.ch.items||[]).find(x=>x.uid===uid); if(!it || !target || it===target) return false;
+    const inside=this.bagKind(it) ? new Set(this.allInside(it).map(x=>x.uid)) : new Set();
+    if(inside.has(target.uid)) return false;
+    if(mode==='into') return !!this.bagKind(target) && !target.freebie && it.in!==target.uid;
+    return true;
+  },
+  // move an item (a bag with everything in it) before or after another one, or into a bag; the character sheet
+  // lists your gear in this same order
+  dropItem(uid,target,mode){
+    const ch=this.ch; let it=ch.items.find(x=>x.uid===uid); if(!it) return;
+    const place=mode==='into' ? target : (ch.items.find(x=>x.uid===target.in) || null);
+    if((it.in||'')!==(place?.uid||'')){
+      this.moveItem(it,it.qty||1,place);            // joins a stack of the same item already there
+      if(!ch.items.includes(it)) return;
+    }
+    if(mode==='into') return;
+    const block=[it, ...(this.bagKind(it) ? this.allInside(it) : [])], moving=new Set(block);
+    const rest=ch.items.filter(x=>!moving.has(x));
+    let at=rest.indexOf(target);
+    if(mode==='after'){ const tin=this.bagKind(target) ? new Set(this.allInside(target)) : new Set(); at++; while(at<rest.length && tin.has(rest[at])) at++; }
+    rest.splice(at,0,...block.filter(x=>ch.items.includes(x)).sort((a,b)=>ch.items.indexOf(a)-ch.items.indexOf(b)));
+    ch.items=rest;
+  },
   inventoryCard(){
     this.unpackKits();
     const S=this.shop, ch=this.ch, items=(ch.items||[]).filter(it=>!it.freebie);    // a pact weapon is not bought or sold
@@ -542,6 +567,17 @@ Object.assign(Builder,{
           it.custom?.notes ? el('div',{class:'muted small',text:it.custom.notes}) : null),
         el('td',{class:'num',text:it.kit?'':it.qty}), el('td',{class:'num'+(this.counts(it)||!w?'':' muted'),title:this.counts(it)?'':'Doesn\'t count toward your load',text:w?fmtW(w)+' lb':'—'}),
         el('td',{class:'muted small',text:(where[it.uid]||[]).join(', ')}));
+      // drag a row to rearrange: onto the upper or lower edge of another row puts it before or after that one
+      // (in the same place: loose or in the same bag); onto the middle of a bag puts it inside
+      tr.draggable=true;
+      const zone=e=>{ const r=tr.getBoundingClientRect(), y=(e.clientY-r.top)/r.height;
+        return kind && y>.25 && y<.75 && this.canDrop(S.drag,it,'into') ? 'into' : y<.5 ? 'before' : 'after'; };
+      tr.addEventListener('dragstart',e=>{ S.drag=it.uid; e.dataTransfer.effectAllowed='move'; try{ e.dataTransfer.setData('text/plain',itemName(it)); }catch{} tr.classList.add('dragging'); });
+      tr.addEventListener('dragend',()=>{ S.drag=null; tr.classList.remove('dragging'); body.querySelectorAll('.drop,.dropafter,.dropinto').forEach(x=>x.classList.remove('drop','dropafter','dropinto')); });
+      tr.addEventListener('dragover',e=>{ if(!S.drag || !this.canDrop(S.drag,it,zone(e))) return; e.preventDefault(); const z=zone(e);
+        tr.classList.toggle('drop',z==='before'); tr.classList.toggle('dropafter',z==='after'); tr.classList.toggle('dropinto',z==='into'); });
+      tr.addEventListener('dragleave',()=>tr.classList.remove('drop','dropafter','dropinto'));
+      tr.addEventListener('drop',e=>{ e.preventDefault(); const d=S.drag, z=zone(e); S.drag=null; if(d && this.canDrop(d,it,z)){ this.dropItem(d,it,z); this.changed(); } });
       tr.onclick=ev=>{ if(ev.target.closest('.term')) return;
         if(kind){ S.open[it.uid]=!open; S.inv=it.uid; this.render(); return; }
         S.inv=S.inv===it.uid?null:it.uid; this.render(); };
