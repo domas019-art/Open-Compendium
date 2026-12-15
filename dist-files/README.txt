@@ -23,6 +23,8 @@ Your folders (next to the program)
                                 (Killed is made for you when a character is ticked Killed).
   Characters\Deleted\           characters you deleted (delete these files yourself if you
                                 really want them gone)
+  Campaigns\                    the Campaign tab's campaigns, one file each (saved automatically);
+                                deleted ones go to Campaigns\Deleted
   Data\                         the program's own memory: settings, window size, and the
                                 prepared library so it starts quickly. Safe to delete: the
                                 program reads the Libraries folder again and rebuilds it.
@@ -90,6 +92,17 @@ Power points and other limited uses (Character Sheet)
   (two while bloodied with Dervish Ecstasy; "+1 use" for Medic's Weapon, Symbol of Divinity and
   Implacable Mettle; once per day each without the Channel Divinity class feature), healing infusions
   share theirs.
+
+Campaign (beta)
+  The DM's side: a campaign holds the party, encounters (with an XP budget and a combat tracker),
+  skill challenges, traps and terrain, and an Adventure board for arranging them with notes and
+  pictures. Anything added to a campaign becomes the campaign's own copy: edit it freely, the
+  library is never changed. The "newer math" box decides which version a new copy gets. This part
+  is still being built, so things may change between versions.
+
+Play log and dice (Character Sheet)
+  Everything done in play is written to the character's log (the button bottom left). The dice
+  button (bottom right) opens a roller; Roll buttons on powers, skills and saves add the bonuses.
 
 Imperial / Metric
   The button next to Light/Dark shows every measurement in feet and pounds, or in meters and

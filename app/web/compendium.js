@@ -1,6 +1,6 @@
 "use strict";
 const $ = s => document.querySelector(s);
-const APP_VERSION = '1.39';
+const APP_VERSION = '1.45.64';
 // Wizards of the Coast's Fan Content Policy asks fan projects to show this notice
 const FAN_NOTICE = 'Open Compendium is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.';
 let lib = {};      // raw data per category: {cols, rows, index, data, hay}
@@ -15,10 +15,10 @@ const S = {cat:null, q:'', full:false, filters:{}, sort:{col:'Name',dir:1}, limi
 /* ---------- settings that survive restarts ---------- */
 const SETKEY = 'open-compendium-settings';
 function loadSettings(){ try{ const o=JSON.parse(localStorage.getItem(SETKEY)||'{}');
-  if(o.sort && o.sort.col) S.sort=o.sort; if(Array.isArray(o.hiddenBooks)) S.hidden=new Set(o.hiddenBooks);
+  if(o.sort && o.sort.col) S.sort=o.sort; if(Array.isArray(o.hiddenBooks)) S.hidden=new Set(o.hiddenBooks); S.campHidden=new Set(Array.isArray(o.campHiddenBooks) ? o.campHiddenBooks : (o.hiddenBooks||[]));
   if(o.colPrefs && typeof o.colPrefs==='object') S.colPrefs=o.colPrefs; }catch(e){} }
 // colPrefs: per list, the order and widths the player dragged its columns to
-function saveSettings(){ try{ localStorage.setItem(SETKEY, JSON.stringify({sort:S.sort, hiddenBooks:[...S.hidden], colPrefs:S.colPrefs})); }catch(e){} }
+function saveSettings(){ try{ localStorage.setItem(SETKEY, JSON.stringify({sort:S.sort, hiddenBooks:[...S.hidden], campHiddenBooks:[...(S.campHidden||[])], colPrefs:S.colPrefs})); }catch(e){} }
 /* bookmarks: groups the player names, each holding entries as "category:id" */
 const BMKEY = 'open-compendium-bookmarks';
 function loadBookmarks(){ try{ const o=JSON.parse(localStorage.getItem(BMKEY)||'null'); if(o && Array.isArray(o.groups) && o.groups.length) return o; }catch(e){}
@@ -103,7 +103,7 @@ async function loadHomebrew(refresh){
 function coreNotice(){
   if(CORE_LOADED || document.getElementById('corebar')) return;
   const bar=document.createElement('div'); bar.id='corebar'; bar.className='libbar';
-  bar.innerHTML='<span>The core library (<b>open-compendium-core.part</b>) is not in your Libraries folder. The program works, but ability score arrays and point buy, starting money, magic item values, Charge and unarmed attacks, combat actions, conditions and effect durations, optional details, full book names and the newer monster math stay empty until it is back.</span>';
+  bar.innerHTML='<span>The core library (<b>open-compendium-core.part</b>) is not in your Libraries folder. The program works, but ability score arrays and point buy, starting money, magic item values, Charge and unarmed attacks, combat actions, conditions and effect durations, optional details, full book names and the newer math stay empty until it is back.</span>';
   bar.append(Object.assign(document.createElement('button'),{className:'btn small',type:'button',textContent:'OK',onclick:()=>bar.remove()}));
   document.body.append(bar);
 }
@@ -255,7 +255,7 @@ async function libraryChangedBar(){
 async function wipe(){ try{ const db=await idb(); await new Promise(res=>{ const t=db.transaction('kv','readwrite'); t.objectStore('kv').delete('library'); t.objectStore('kv').delete('rules'); t.oncomplete=res; }); }catch(e){} }
 
 /* ---------- helpers ---------- */
-const CAT_LABEL = {[ALL]:'Everything', [MOUNT]:'Mount', [TERRAIN]:'Terrain', [BMARKS]:'Bookmarks', epicdestiny:'Epic Destiny', paragonpath:'Paragon Path', monstertemplate:'Monster Template', monstertheme:'Monster Theme'};
+const CAT_LABEL = {challenge:'Skill Challenge', [ALL]:'Everything', [MOUNT]:'Mount', [TERRAIN]:'Terrain', [BMARKS]:'Bookmarks', epicdestiny:'Epic Destiny', paragonpath:'Paragon Path', monstertemplate:'Monster Template', monstertheme:'Monster Theme'};
 const catLabel = c => CAT_LABEL[c] || c.charAt(0).toUpperCase()+c.slice(1);
 const nameCol = c => Math.max(0, c.cols.indexOf('Name'));
 const srcCol = c => c.cols.findIndex(x=>/^source/i.test(x));
@@ -286,7 +286,9 @@ const wordsIn = (words, hay) => { if(!words.length) return true; if(words.length
 const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const V = cat => views[cat];
 const where = id => views[S.cat]?.ref ? views[S.cat].ref[id] : [S.cat,id];     // list id -> [category, entry id]
-function bookOk(v){ if(!S.hidden.size) return true; const b=bookTokens(v); return !b.length || b.some(x=>!S.hidden.has(x)); }
+// the Campaign tab has its own book choices (the campaign's monsters, traps and skill challenges); the compendium has its own
+function hid(){ return S.tab==='dm' ? (S.campHidden ||= new Set()) : S.hidden; }
+function bookOk(v){ const H=hid(); if(!H.size) return true; const b=bookTokens(v); return !b.length || b.some(x=>!H.has(x)); }
 
 function prepare(){
   for(const c of Object.values(lib)){
@@ -491,7 +493,7 @@ function sortSpec(c){
   return {ci: has ? c.cols.indexOf(S.sort.col) : nameCol(c), dir: has ? S.sort.dir : 1, col: has ? S.sort.col : c.cols[nameCol(c)]};
 }
 
-function activeCount(c){ const sc=srcCol(c); if(sc<0 || !S.hidden.size) return c.rows.length; let n=0; for(const r of c.rows) if(bookOk(r[sc])) n++; return n; }
+function activeCount(c){ const sc=srcCol(c); if(sc<0 || !hid().size) return c.rows.length; let n=0; for(const r of c.rows) if(bookOk(r[sc])) n++; return n; }
 
 function visibleRows(){
   const c=V(S.cat), mt=meta(S.cat), sc=srcCol(c);
@@ -543,7 +545,7 @@ function buildBooks(){
   const panel=$('#bookPanel'); panel.replaceChildren();
   $('#booksBtn').style.display = all.length ? '' : 'none';
   const boxes=new Map(), items=[];
-  const setCodes=(codes,on)=>{ codes.forEach(b=>{ on ? S.hidden.delete(b) : S.hidden.add(b); boxes.get(b).checked=on; }); booksChanged(); };
+  const setCodes=(codes,on)=>{ const H=hid(); codes.forEach(b=>{ on ? H.delete(b) : H.add(b); boxes.get(b).checked=on; }); booksChanged(); };
   const btn=(t,fn)=>{ const b=document.createElement('button'); b.className='btn'; b.type='button'; b.textContent=t; b.onclick=fn; return b; };
   const top=document.createElement('div'); top.className='bar';
   const find=document.createElement('input'); find.type='search'; find.placeholder='Find a book…';
@@ -558,8 +560,8 @@ function buildBooks(){
     const list=document.createElement('div'); list.className='list';
     for(const b of codes){
       const l=document.createElement('label'), x=document.createElement('input');
-      x.type='checkbox'; x.checked=!S.hidden.has(b);
-      x.onchange=()=>{ x.checked ? S.hidden.delete(b) : S.hidden.add(b); booksChanged(); };
+      x.type='checkbox'; x.checked=!hid().has(b);
+      x.onchange=()=>{ x.checked ? hid().delete(b) : hid().add(b); booksChanged(); };
       boxes.set(b,x);
       const name=bookLabel(b), sp=document.createElement('span'); sp.textContent=name; l.title=name;
       l.append(x,sp); list.append(l); items.push([l,(name+' '+b).toLowerCase()]);
@@ -570,12 +572,12 @@ function buildBooks(){
   group('Magazines',mags);
   updateBooksBtn();
 }
-function updateBooksBtn(){ const on=S.books.filter(b=>!S.hidden.has(b)).length; $('#booksBtn').textContent=`Books ${on}/${S.books.length}`; }
+function updateBooksBtn(){ const H=hid(), on=S.books.filter(b=>!H.has(b)).length; $('#booksBtn').textContent=`Books ${on}/${S.books.length}`; }
 function updateCounts(){
   document.querySelectorAll('#cats button').forEach(b=>{ const n=activeCount(V(b.dataset.cat));
     b.querySelector('small').textContent=n; b.classList.toggle('zero',n===0); });
 }
-function booksChanged(){ updateBooksBtn(); updateCounts(); saveSettings(); S.limit=300; renderList(); }
+function booksChanged(){ updateBooksBtn(); saveSettings(); if(S.tab==='dm'){ if(typeof Camp!=='undefined'){ Camp._binfo=null; Camp.render(); } return; } updateCounts(); S.limit=300; renderList(); }
 
 /* ---------- screen building ---------- */
 function start(){
@@ -609,11 +611,13 @@ function showTab(t){
   $('#compEmpty').hidden = !(t==='comp' && !Object.keys(lib).length);
   $('#builder').style.display = t==='builder' ? '' : 'none';
   $('#workshop').style.display = t==='brew' ? '' : 'none';
+  $('#dm').style.display = t==='dm' ? '' : 'none';
   $('#bookPanel').hidden=true; closePop();
-  $('#booksBtn').style.display = t==='comp' && S.books.length ? '' : 'none';    // the builder shows its own campaign book list there
-  if(t==='comp'){ updateBooksBtn(); $('#booksBtn').title='The books the compendium shows'; }
+  $('#booksBtn').style.display = (t==='comp' || t==='dm') && S.books.length ? '' : 'none';    // the builder shows its own campaign book list there
+  if(t==='comp' || t==='dm'){ if(S.books.length) buildBooks(); updateBooksBtn(); $('#booksBtn').title = t==='dm' ? 'The books the campaign\'s monsters, traps and skill challenges come from' : 'The books the compendium shows'; }
   if(t==='builder') Builder.show();
   if(t==='brew') Workshop.show();
+  if(t==='dm') Camp.show();
 }
 
 /* the headings: click to sort; drag a heading onto another to move its column; drag its right edge to change the width
@@ -917,11 +921,19 @@ function hangBullets(root){
   });
 }
 
-function renderInto(box, cat, id){
-  const c=lib[cat], html=c.data[id];
-  box.dataset.cat=cat;                                   // lets the style sheet colour by category (companions green, like monsters)
-  // the newer monster math (the switch by the search box): the engine's version of an older monster, and what it changed
-  const mm = cat==='monster' && S.newMath && html && typeof MonsterMath!=='undefined' ? MonsterMath.update(cat,id) : null;
+function renderInto(box, cat, id, own){
+  const c=lib[cat], html=own ?? c.data[id];
+  box.dataset.cat=cat;
+  // a skill challenge from the library is kept as its parts (the campaign uses them), drawn as its stat block
+  if(cat==='challenge' && html && typeof Camp!=='undefined'){ try{ let ch=JSON.parse(html), up=null;
+      if(own==null && S.newMath && typeof MonsterMath!=='undefined' && MONSTER_MATH){ up=MonsterMath.challenge(ch); if(up) ch=up.ch; }
+      const b=Camp.scBlock(null, ch, null); box.replaceChildren(...b.childNodes); box.classList.add('scblock');
+      if(up && box.id==='entry'){ const n=document.createElement('div'); n.className='mathnote'; const t=document.createElement('b'); t.textContent='Newer math: what changed'; n.append(t);
+        const ul=document.createElement('ul'); for(const c of up.changes){ const li=document.createElement('li'); li.textContent=c; ul.append(li); } n.append(ul);
+        const pub=box.querySelector('.publishedIn'); pub ? pub.before(n) : box.append(n); }
+      return; }catch(e){ console.warn('challenge',id,e); } }                                   // lets the style sheet colour by category (companions green, like monsters)
+  // the newer math and the rules updates (the "Newer math" switch); a campaign's own copy is shown as it is
+  const mm = own==null && S.newMath && html && typeof MonsterMath!=='undefined' ? MonsterMath.newer(cat,id) : null;
   if(html){ box.innerHTML=sanitize(mm && mm.html || html); if(cat==='monster') unifyMonster(box); statColumns(box); hangBullets(box); }
   else{
     box.replaceChildren();
@@ -932,11 +944,18 @@ function renderInto(box, cat, id){
     const p=document.createElement('p'); p.textContent=c.index[id] || '(no text available)';
     box.append(n,h,p);
   }
-  if(S.newMath && html && cat==='monster' && box.id==='entry' && typeof MONSTER_MATH!=='undefined' && MONSTER_MATH){
+  if(own==null && S.newMath && html && cat==='monster' && box.id==='entry' && typeof MONSTER_MATH!=='undefined' && MONSTER_MATH){
     const ch=mm ? mm.changes : [];
     const n=document.createElement('div'); n.className='mathnote'+(ch.length?'':' none');
-    const b=document.createElement('b'); b.textContent=ch.length ? 'Newer monster math: what changed' : mm ? 'Newer monster math: nothing to change' : 'This monster already uses the newer monster math'; n.append(b);
+    const b=document.createElement('b'); b.textContent=ch.length ? 'Newer math: what changed' : mm?.checked ? 'Newer math: nothing to change' : 'This monster already uses the newer math'; n.append(b);
     if(ch.length){ const ul=document.createElement('ul'); for(const c of ch){ const li=document.createElement('li'); li.textContent=c; ul.append(li); } n.append(ul); }
+    const pub=box.querySelector('p.publishedIn'); pub ? pub.before(n) : box.append(n);
+  }
+  // any other entry (a trap, a power…): the note only when something changed
+  if(own==null && S.newMath && cat!=='monster' && box.id==='entry' && mm?.changes.length){
+    const n=document.createElement('div'); n.className='mathnote';
+    const b=document.createElement('b'); b.textContent='Newer math: what changed'; n.append(b);
+    const ul=document.createElement('ul'); for(const c of mm.changes){ const li=document.createElement('li'); li.textContent=c; ul.append(li); } n.append(ul);
     const pub=box.querySelector('p.publishedIn'); pub ? pub.before(n) : box.append(n);
   }
   linkTerms(box, cat+':'+id);
@@ -996,11 +1015,13 @@ $('#q').oninput=e=>{ S.q=e.target.value; S.limit=300; renderList(); };
 $('#bmBtn').onclick=()=>selectCat(BMARKS);
 updateBmBtn();
 $('#full').onchange=e=>{ S.full=e.target.checked; renderList(); };
-// the newer monster math: remembered between visits; the shown entry is drawn again
+// the Newer math switch: remembered between visits; the shown entry is drawn again (and the campaign's lists)
 try{ S.newMath=localStorage.getItem('open-compendium-newmath')==='1'; }catch(e){ S.newMath=false; }
 $('#newMath').checked=S.newMath;
-$('#newMath').onchange=e=>{ S.newMath=e.target.checked; try{ localStorage.setItem('open-compendium-newmath',S.newMath?'1':'0'); }catch(x){}
-  if(S.sel) showEntry(S.sel); };
+function setNewMath(on){ S.newMath=!!on; $('#newMath').checked=S.newMath; try{ localStorage.setItem('open-compendium-newmath',S.newMath?'1':'0'); }catch(x){}
+  if(S.sel) showEntry(S.sel);
+  if(typeof Camp!=='undefined'){ Camp._draft=null; Camp._powers=null; if($('#dm') && $('#dm').style.display!=='none') Camp.render(); } }
+$('#newMath').onchange=e=>setNewMath(e.target.checked);
 document.addEventListener('click',e=>{
   const t=e.target.closest && e.target.closest('.term');
   if(t){ if(popFor===t) closePop(); else openPop(t); return; }        // a word inside the popup opens its own popup

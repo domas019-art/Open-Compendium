@@ -26,8 +26,17 @@ counters such as entropy points, soul shards and assassin's shrouds, sit under t
 than once ("twice per encounter", "times per day equal to your Wisdom modifier") count their uses, and Channel Divinity
 powers share theirs.
 
-**Newer monster math.** A switch in the compendium shows older monsters with the damage, defenses and solo hit points of
-the Monster Manual 3 era, with a note listing what changed. The tables it uses are in the core library.
+**Play log and dice.** Everything done on the character sheet in play is logged, and an optional dice roller rolls
+attacks, damage, skills and saves with the right bonuses.
+
+**Newer math.** A switch in the compendium (and in the campaign) shows older monsters, traps and hazards with the
+damage, defenses and solo hit points of the Monster Manual 3 era and the 2012 rules updates, with a note listing what
+changed. The tables it uses are in the core library.
+
+**Campaign (beta).** A DM's tracker: the party (from a small file each player exports), encounters with an XP budget
+and a combat tracker (initiative, hit points, conditions, recharges), skill challenges, traps and terrain, and an
+Adventure board for arranging encounters, notes and pictures in folders. Anything added to a campaign becomes the
+campaign's own copy, which can be edited without touching the library. Still being built: things may change.
 
 ## Folders
 
@@ -51,7 +60,12 @@ Each file starts with a comment saying what it does. In short:
 | `manage.js` | Manage: details, level up, portrait, journal, companions, summary, campaign settings |
 | `charsheet.js` | The character sheet: play tracking, power cards with their numbers, Prepared Spells, counters |
 | `homebrew.js` | The Homebrew tab: making and changing content, written as `.part` packs |
-| `monsters.js` | Newer monster math for older monsters |
+| `monsters.js` | Newer math for older monsters, traps and skill challenge DCs |
+| `play.js` | The play log (every change made in play) and the dice roller |
+| `campaign.js` | The Campaign tab: campaigns, the party, the browser of library and campaign entries |
+| `combat.js` | Encounters and the combat tracker |
+| `challenge.js` | Skill challenges: the editor and running them |
+| `adventure.js` | The Adventure board: folders of cards (encounters, challenges, notes, pictures) with links |
 | `importer.js` | Importing the original builder's `.dnd4e` characters |
 | `portraits.js`, `units.js` | Portraits and pictures; imperial or metric measurements |
 
@@ -93,7 +107,8 @@ install, or the update zip to unzip over an existing copy.
 
 - Linux and Android versions (Windows only for now)
 - More homebrew: feats, powers, magic items, backgrounds, themes and races of your own
-- DM tools based on Masterplan: encounters and changing a monster's level (using the same monster math as the compendium)
+- Finishing the Campaign tab: sorting encounters, the Adventure board, changing a monster's level (using the same
+  monster math as the compendium)
 
 ## Reporting a bug
 

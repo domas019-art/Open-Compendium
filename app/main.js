@@ -3,6 +3,7 @@
      Libraries\   your compendium and Character Builder files (read only)
      portraits\   pictures (new ones are copied in here)
      Characters\  one file per character (deleted ones go to Characters\Deleted)
+     Campaigns\   one file per campaign of the DM's campaign manager (deleted ones go to Campaigns\Deleted)
      Data\        the program's own memory: settings, window size, the prepared library
    It never connects to the internet (every web address is refused), with one exception the player chooses: the
    "Check for updates" button on the Start page asks this program's GitHub page for a newer version (see Updates). */
@@ -20,6 +21,7 @@ const DIRS = {
   Libraries: path.join(HOME, 'Libraries'),
   portraits: path.join(HOME, 'portraits'),
   Characters: path.join(HOME, 'Characters'),
+  Campaigns: path.join(HOME, 'Campaigns'),
   Data: path.join(HOME, 'Data'),
 };
 
@@ -268,6 +270,55 @@ function showChar(id) {
   if (info) shell.showItemInFolder(info.file); else shell.openPath(DIRS.Characters);
 }
 
+/* ---------- campaigns: one file each in Campaigns, named after the campaign ----------
+   The page sends all campaigns; each is written if it changed. A campaign deleted in the app is moved to
+   Campaigns\Deleted, never destroyed. */
+const campFiles = new Map();   // campaign id -> {file, text}
+async function loadCamps() {
+  await fsp.mkdir(DIRS.Campaigns, { recursive: true }).catch(() => {});
+  const out = {};
+  let names = [];
+  try { names = await fsp.readdir(DIRS.Campaigns); } catch (e) {}
+  for (const n of names) {
+    if (!/\.json$/i.test(n)) continue;
+    const file = path.join(DIRS.Campaigns, n);
+    try {
+      const text = await fsp.readFile(file, 'utf8'), c = JSON.parse(text);
+      if (!c || typeof c !== 'object' || !c.id || c.kind !== 'campaign') continue;
+      if (out[c.id]) c.id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      out[c.id] = c; campFiles.set(c.id, { file, text });
+    } catch (e) { console.warn('could not read', n, e.message); }
+  }
+  return out;
+}
+const syncCamps = json => queue(async () => {
+  const camps = JSON.parse(json);
+  await fsp.mkdir(DIRS.Campaigns, { recursive: true });
+  const taken = new Set([...campFiles].filter(([id]) => camps[id]).map(([, i]) => i.file.toLowerCase()));
+  for (const [id, c] of Object.entries(camps)) {
+    if (!c || c.kind !== 'campaign') continue;
+    const text = JSON.stringify(c, null, 1), old = campFiles.get(id), stem = safeName(c.name || 'Campaign');
+    let file = old && path.basename(old.file, '.json').replace(/ \(\d+\)$/, '') === stem ? old.file : null;
+    if (!file) for (let i = 1; i < 1000; i++) {
+      const f = path.join(DIRS.Campaigns, (i === 1 ? stem : `${stem} (${i})`) + '.json');
+      if (!taken.has(f.toLowerCase()) && !(await exists(f))) { file = f; break; }
+    }
+    if (old && old.file === file && old.text === text) continue;
+    await writeAtomic(file, text); taken.add(file.toLowerCase());
+    if (old && old.file !== file) { await fsp.unlink(old.file).catch(() => {}); taken.delete(old.file.toLowerCase()); }
+    campFiles.set(id, { file, text });
+  }
+  for (const [id, info] of [...campFiles]) {
+    if (camps[id]) continue;
+    const bin = path.join(DIRS.Campaigns, BIN);
+    await fsp.mkdir(bin, { recursive: true });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+    await fsp.rename(info.file, path.join(bin, path.basename(info.file, '.json') + ' ' + stamp + '.json')).catch(() => {});
+    campFiles.delete(id);
+  }
+});
+function showCamps() { fsp.mkdir(DIRS.Campaigns, { recursive: true }).then(() => shell.openPath(DIRS.Campaigns), () => {}); }
+
 /* ---------- homebrew packs: one .part file each in Libraries\Homebrew ----------
    The page sends the whole file; it is written under the pack's name. A pack that is deleted, or renamed (written
    under its new name), is moved to Homebrew\Deleted, never destroyed. */
@@ -350,7 +401,7 @@ function createWindow() {
     },
   });
   if (s.max) win.maximize();
-  win.once('ready-to-show', () => { if (s.zoom) win.webContents.setZoomFactor(s.zoom); win.show(); });
+  win.once('ready-to-show', () => { if (s.zoom) zoomTo(s.zoom); win.show(); });
   // a slow first start (Windows checking the program file) must not leave a hidden window: show it anyway after a moment
   setTimeout(() => { if (!win.isDestroyed() && !win.isVisible()) win.show(); }, 2500);
   // before closing, the app saves anything not yet saved (at most a few seconds)
@@ -373,14 +424,19 @@ function createWindow() {
   win.webContents.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
     const wc = win.webContents, ctrl = i.control || i.meta;
-    if (ctrl && (i.key === '=' || i.key === '+')) { wc.setZoomFactor(Math.min(3, wc.getZoomFactor() + 0.1)); e.preventDefault(); }
-    else if (ctrl && i.key === '-') { wc.setZoomFactor(Math.max(0.5, wc.getZoomFactor() - 0.1)); e.preventDefault(); }
-    else if (ctrl && i.key === '0') { wc.setZoomFactor(1); e.preventDefault(); }
+    if (ctrl && (i.key === '=' || i.key === '+')) { zoomTo(wc.getZoomFactor() + 0.1); e.preventDefault(); }
+    else if (ctrl && i.key === '-') { zoomTo(wc.getZoomFactor() - 0.1); e.preventDefault(); }
+    else if (ctrl && i.key === '0') { zoomTo(1); e.preventDefault(); }
     else if (i.key === 'F5' || (ctrl && i.key.toLowerCase() === 'r')) { wc.reload(); e.preventDefault(); }
     else if (i.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
     else if (i.key === 'F12' || (ctrl && i.shift && i.key.toLowerCase() === 'i')) { wc.toggleDevTools(); e.preventDefault(); }
   });
-  win.webContents.on('zoom-changed', (e, dir) => { const wc = win.webContents; wc.setZoomFactor(Math.max(0.5, Math.min(3, wc.getZoomFactor() + (dir === 'in' ? 0.1 : -0.1)))); });
+  // zoom only with the keys (Ctrl + / - / 0), not the mouse wheel (too easy to do by accident); the page shows it when it isn't 100%
+  function zoomTo(f) { const wc = win.webContents; wc.setZoomFactor(Math.round(Math.max(0.5, Math.min(3, f)) * 10) / 10); wc.send('zoom', wc.getZoomFactor()); }
+  win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+  win.webContents.on('did-finish-load', () => win.webContents.send('zoom', win.webContents.getZoomFactor()));
+  ipcMain.removeHandler('zoom:reset'); ipcMain.handle('zoom:reset', () => zoomTo(1));
+  ipcMain.removeHandler('zoom:get'); ipcMain.handle('zoom:get', () => win.webContents.getZoomFactor());
 
   // right-click: cut, copy and paste in text boxes, copy on selected text
   win.webContents.on('context-menu', (e, p) => {
@@ -414,6 +470,9 @@ app.whenReady().then(async () => {
   // start again on the new version (the window saves the characters on its way out, as when it is closed)
   ipcMain.handle('update:restart', e => { app.relaunch(); BrowserWindow.fromWebContents(e.sender)?.close(); });
   ipcMain.handle('chars:load', () => loadChars());
+  ipcMain.handle('camps:load', () => loadCamps());
+  ipcMain.handle('camps:sync', (e, json) => syncCamps(json));
+  ipcMain.handle('camps:show', () => showCamps());
   ipcMain.handle('chars:sync', (e, json) => syncChars(json));
   ipcMain.handle('folders:list', () => listFolders());
   ipcMain.handle('folders:op', (e, op, a, b) => folderOp(op, a, b));

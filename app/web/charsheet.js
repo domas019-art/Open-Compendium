@@ -15,7 +15,7 @@ let DURATIONS=[];
 // what an effect can change, and the numbers it changes
 const EFFECT_STATS=[['AC',['AC']],['Fortitude',['Fortitude Defense']],['Reflex',['Reflex Defense']],['Will',['Will Defense']],
   ['All defenses',['AC','Fortitude Defense','Reflex Defense','Will Defense']],['Attack rolls',['attack rolls']],['Damage rolls',['damage rolls']],
-  ['Speed',['Speed']],['Initiative',['Initiative']],['Saving throws',['Saving Throws']],['All skills',SKILLS],...SKILLS.map(k=>[k,[k]])];
+  ['Speed',['Speed']],['Initiative',['Initiative']],['Saving throws',['Saving Throws']],['Regeneration',[]],['All skills',SKILLS],...SKILLS.map(k=>[k,[k]])];
 const DEF_NAMES=[['AC','AC'],['Fortitude Defense','Fort'],['Reflex Defense','Ref'],['Will Defense','Will']];
 // what anyone can do in combat, Charge and Unarmed: from the core library (applyCore)
 let COMBAT_ACTIONS=[], CHARGE=null, UNARMED=null;
@@ -25,6 +25,7 @@ Object.assign(Builder,{
   play(){
     const p=(this.ch.play ||= {});
     p.used ||= {}; p.effects ||= []; p.conditions ||= []; p.itemUsed ||= {};
+    for(const c of p.conditions) c.id ||= Play.id();      // every condition has an id (the log and the DM refer to it)
     return p;
   },
   // a number on the sheet with the play effects on it (and a few conditions: slowed, immobilized, prone...)
@@ -49,7 +50,10 @@ Object.assign(Builder,{
     const tabs=el('nav',{class:'steps sheettabs'}, ...SHEET_TABS.filter(([k])=>(k!=='mounts'||hasMounts)&&(k!=='spells'||hasSpells)).map(([k,l])=>el('button',{type:'button',class:'step'+(this.stab===k?' on':''),onclick:()=>{ this.stab=k; this.render(); }},l)));
     const vit=this.vitals();      // first: it works out being bloodied, which the powers below depend on
     const body=({combat:()=>this.combatTab(), spells:()=>this.spellsTab(), skills:()=>this.skillsTab(), features:()=>this.featuresTab(), gear:()=>this.gearTab(), notes:()=>this.notesTab(), mounts:()=>this.mountsTab()}[this.stab]||(()=>[]))();
-    return [el('div',{class:'sheetwrap'}, vit, tabs, ...body.filter(Boolean))];
+    const wrap=el('div',{class:'sheetwrap'}, vit, tabs, ...body.filter(Boolean));
+    this.playBase();      // the next log entry is measured from here
+    setTimeout(()=>this.placeDocks(),0);      // the dice and log buttons
+    return [wrap];
   },
 
   /* ---------- the vitals bar ---------- */
@@ -62,18 +66,20 @@ Object.assign(Builder,{
     const bl=P.hp<=half && P.hp>0;
     if(!!P.bloodied!==bl){ P.bloodied=bl; this.st=evaluate(ch); }
     const hp=P.hp, temp=P.temp||0, sv=this.surgeValue(), surges=st.stat('Healing Surges'), left=surges-(P.surgesUsed||0);
-    const set=fn=>{ fn(); this.changed(); };
+    const set=(fn,type='sheet',text='')=>{ if(fn()===false) return; this.logged(type,text); };
     // the amount: typed, or built up with +1 / +5 / +10, then turned into damage, healing or temporary hit points
     const amount=el('input',{type:'number',min:0,class:'vnum',value:String(this.hpAmt||0),'aria-label':'Amount'});
     amount.oninput=()=>{ this.hpAmt=Math.max(0,parseInt(amount.value,10)||0); };
     const bump=n=>el('button',{class:'btn small',type:'button',text:'+'+n,onclick:()=>{ this.hpAmt=(parseInt(amount.value,10)||0)+n; amount.value=this.hpAmt; }});
-    const take=fn=>{ const n=Math.max(0,parseInt(amount.value,10)||0); if(!n) return; this.hpAmt=0; set(()=>fn(n)); };
+    const take=fn=>{ const n=Math.max(0,parseInt(amount.value,10)||0); if(!n) return; this.hpAmt=0; fn(n); };
     const heal=n=>{ if(P.hp<0) P.hp=0; P.hp=Math.min(max,P.hp+n); if(P.hp>0) P.deathFails=0; };
-    const dmg=n=>{ const t=Math.min(P.temp||0,n); P.temp=(P.temp||0)-t; P.hp-=n-t; P.hp=Math.max(P.hp,-half-1); };
     const pct=Math.max(0,Math.min(100,hp/max*100));
     const state=hp<=-half ? 'Dead' : hp<=0 ? 'Dying' : hp<=half ? 'Bloodied' : '';
     const ap=P.ap ?? st.stat('_BaseActionPoints');
-    const chip=(label,n)=>{ const d=this.svDiff(n); return el('div',{class:'vchip'+(d>0?' up':d<0?' down':'')}, el('span',{text:label}), el('b',{text:n==='Initiative'?fmt(this.sv(n)):this.sv(n)})); };
+    const chip=(label,n)=>{ const d=this.svDiff(n);
+      if(n==='Initiative') return el('button',{type:'button',class:'vchip vroll'+(d>0?' up':d<0?' down':''),title:'Roll initiative',onclick:()=>this.rollCheck('Initiative',this.sv(n),this.partsOf(n,'Dexterity'),'init')},
+        el('span',{text:label}), el('b',{text:fmt(this.sv(n))}));
+      return el('div',{class:'vchip'+(d>0?' up':d<0?' down':'')}, el('span',{text:label}), el('b',{text:this.sv(n)})); };
     const passive=(label,k)=>el('div',{class:'vchip small'}, el('span',{text:label}), el('b',{text:10+this.sv(k)}));
     const manif=this.manifestations();
     if(manif.length && !manif.some(m=>m.toLowerCase()===(P.manifest||'').toLowerCase())){ P.manifest=manif[0]; this.st=evaluate(ch); }
@@ -83,38 +89,44 @@ Object.assign(Builder,{
         el('div',{class:'muted small',text:['Level '+st.level, [...st.granted.values()].find(e=>e.type==='Race')?.name, className(st)].filter(Boolean).join(' · ')})),
       el('div',{class:'vrest'},
         manif.length>1 ? el('label',{class:'vmanif',title:'Your current elemental manifestation (changing it takes a short rest, or as your power allows)'}, 'Manifestation ',
-          el('select',{onchange:e=>set(()=>{ P.manifest=e.target.value; })}, ...manif.map(m=>el('option',{text:m,selected:m===P.manifest})))) : null,
-        el('button',{class:'btn',type:'button',title:'Encounter powers and second wind come back; temporary hit points and short effects end',text:'Short rest',onclick:()=>set(()=>this.shortRest())}),
-        el('button',{class:'btn',type:'button',title:'Everything comes back: hit points, surges, all powers, action points',text:'Extended rest',onclick:async()=>{ if(await ask('Take an extended rest? Hit points, healing surges and all powers are restored.'+(this.spellMode()?' Afterwards you can prepare your spells again (Prepared Spells tab).':''))) set(()=>this.extendedRest()); }})));
+          el('select',{onchange:e=>set(()=>{ P.manifest=e.target.value; },'manifest',()=>'Manifestation: '+P.manifest)}, ...manif.map(m=>el('option',{text:m,selected:m===P.manifest})))) : null,
+        el('button',{class:'btn',type:'button',title:'Save a campaign card: the numbers your DM needs for their campaign (send them the file)',text:'Campaign card',onclick:()=>Camp.exportCard(this.ch)}),
+        el('button',{class:'btn',type:'button',title:'Encounter powers and second wind come back; temporary hit points and short effects end',text:'Short rest',onclick:async()=>{ if(this.activeEncounter && !await ask('An encounter is still going on. Take a short rest anyway?')) return; this.apply({type:'shortRest'}); }}),
+        el('button',{class:'btn',type:'button',title:'Everything comes back: hit points, surges, all powers, action points',text:'Extended rest',onclick:async()=>{ if(await ask('Take an extended rest? Hit points, healing surges and all powers are restored.'+(this.spellMode()?' Afterwards you can prepare your spells again (Prepared Spells tab).':''))) this.apply({type:'extendedRest'}); }})));
     const hpBox=el('div',{class:'vhp'+(state?' '+state.toLowerCase():'')},
       el('div',{class:'vhptop'}, el('span',{class:'muted small',text:'Hit points'}), state?el('span',{class:'vstate',text:state}):null),
       el('div',{class:'vhpnum'}, el('b',{text:hp}), el('span',{class:'muted',text:' / '+max}), temp?el('span',{class:'vtemp',text:' +'+temp+' temp'}):null),
       el('div',{class:'vbar'}, el('i',{style:`width:${pct}%`}), temp?el('u',{style:`width:${Math.min(100,temp/max*100)}%`}):null),
       el('div',{class:'brow vhpctl'}, bump(1), bump(5), bump(10), amount,
-        el('button',{class:'btn small dmg',type:'button',text:'Damage',onclick:()=>take(dmg)}),
-        el('button',{class:'btn small heal',type:'button',text:'Heal',onclick:()=>take(heal)}),
-        el('button',{class:'btn small temp',type:'button',text:'Temp HP',title:'Temporary hit points don\'t add up: you keep the higher amount',onclick:()=>take(n=>{ P.temp=Math.max(P.temp||0,n); })})));
+        el('button',{class:'btn small dmg',type:'button',text:'Damage',onclick:()=>take(n=>this.apply({type:'damage',amount:n}))}),
+        el('button',{class:'btn small heal',type:'button',text:'Heal',onclick:()=>take(n=>this.apply({type:'heal',amount:n}))}),
+        el('button',{class:'btn small temp',type:'button',text:'Temp HP',title:'Temporary hit points don\'t add up: you keep the higher amount',onclick:()=>take(n=>this.apply({type:'tempHP',amount:n}))})));
     const surgeBox=el('div',{class:'vbox'},
       el('span',{class:'muted small',text:'Healing surges'}),
-      el('div',{}, el('b',{text:left}), el('span',{class:'muted',text:' / '+surges+' · value '+sv})),
+      // by hand, with no healing: a power that costs a surge for something else (often an ally's), or one that gives one back
+      el('div',{}, el('button',{class:'btn small vsurgeadj',type:'button',disabled:left<=0,text:'−',title:'Lose a healing surge without regaining hit points (a power that costs a surge for another benefit)',
+          onclick:()=>set(()=>{ P.surgesUsed=(P.surgesUsed||0)+1; },'surge',()=>`Lost a healing surge (no healing): ${surges-P.surgesUsed} left`)}),
+        el('b',{text:' '+left}), el('span',{class:'muted',text:' / '+surges+' · value '+sv+' '}),
+        el('button',{class:'btn small vsurgeadj',type:'button',disabled:(P.surgesUsed||0)<=0,text:'+',title:'Regain a healing surge (a power or item that gives one back)',
+          onclick:()=>set(()=>{ P.surgesUsed=Math.max(0,(P.surgesUsed||0)-1); },'surge',()=>`Regained a healing surge: ${surges-P.surgesUsed} left`)})),
       el('div',{class:'brow'},
-        el('button',{class:'btn small',type:'button',disabled:left<=0,text:'Spend surge',title:`Regain ${sv} hit points`,onclick:()=>set(()=>{ P.surgesUsed=(P.surgesUsed||0)+1; heal(sv); })}),
+        el('button',{class:'btn small',type:'button',disabled:left<=0,text:'Spend surge',title:`Regain ${sv} hit points`,onclick:()=>{ const was=P.hp; set(()=>{ P.surgesUsed=(P.surgesUsed||0)+1; heal(sv); },'surge',()=>`Spent a healing surge: ${was} → ${P.hp} HP, ${surges-P.surgesUsed} surges left`); }}),
         el('button',{class:'btn small'+(P.secondWind?' used':''),type:'button',disabled:!P.secondWind&&left<=0,text:P.secondWind?'Second wind used':'Second wind',
           title:'Standard action: spend a healing surge and gain +2 to all defenses until the start of your next turn (once per encounter)',
-          onclick:()=>set(()=>{ if(P.secondWind){ P.secondWind=false; return; } this.secondWind(); })})));
+          onclick:()=>{ const was=P.hp, on=!!P.secondWind; set(()=>{ if(on){ P.secondWind=false; return; } return this.secondWind(); },'secondWind',()=>on?'Second wind marked unused':`Second wind: ${was} → ${P.hp} HP, +2 to all defenses until the start of your next turn`); }})));
     const deathBox=el('div',{class:'vbox'+(hp<=0?' alert':'')},
       el('span',{class:'muted small',text:'Death saves failed'}),
-      el('div',{class:'vdots'}, ...[1,2,3].map(i=>el('button',{type:'button',class:'vdot'+((P.deathFails||0)>=i?' on':''),'aria-label':'Failed death save '+i,onclick:()=>set(()=>{ P.deathFails=(P.deathFails||0)>=i?i-1:i; })}))),
-      el('span',{class:'muted small',text:'3 failures: dead'}));
+      el('div',{class:'vdots'}, ...[1,2,3].map(i=>el('button',{type:'button',class:'vdot'+((P.deathFails||0)>=i?' on':''),'aria-label':'Failed death save '+i,onclick:()=>set(()=>{ P.deathFails=(P.deathFails||0)>=i?i-1:i; },'deathSave',()=>`Failed death saves: ${P.deathFails||0}`)}))),
+      el('div',{class:'brow'}, el('span',{class:'muted small',text:'3 failures: dead'}), this.rollCell('death',()=>this.rollSave('death'),'span')));
     const apBox=el('div',{class:'vbox'},
       el('span',{class:'muted small',text:'Action points'}),
       el('div',{}, el('b',{text:ap}), el('span',{class:'muted',text:' · milestones '+(P.milestones||0)})),
       el('div',{class:'brow'},
-        el('button',{class:'btn small',type:'button',disabled:ap<=0,text:'Spend',title:'Free action: take an extra action this turn (once per encounter)',onclick:()=>set(()=>{ P.ap=ap-1; const A=this.actions(); A.extra=(A.extra||0)+1; })}),
-        el('button',{class:'btn small',type:'button',text:'+ Milestone',title:'Reaching a milestone (two encounters without an extended rest) gives an action point and another daily item power use',onclick:()=>set(()=>{ P.milestones=(P.milestones||0)+1; P.ap=ap+1; })})),
+        el('button',{class:'btn small',type:'button',disabled:ap<=0,text:'Spend',title:'Free action: take an extra action this turn (once per encounter)',onclick:()=>set(()=>{ P.ap=ap-1; const A=this.actions(); A.extra=(A.extra||0)+1; },'actionPoint',()=>`Spent an action point (${P.ap} left)`)}),
+        el('button',{class:'btn small',type:'button',text:'+ Milestone',title:'Reaching a milestone (two encounters without an extended rest) gives an action point and another daily item power use',onclick:()=>set(()=>{ P.milestones=(P.milestones||0)+1; P.ap=ap+1; },'milestone',()=>`Milestone ${P.milestones}: an action point (${P.ap})`)})),
       // pools to keep track of (power points, entropy points, soul shards, shrouds): under the action points
       ...this.pools().map(pool=>{ const v=this.poolVal(pool), pl=(P.pools ||= {});
-        const add=d=>set(()=>{ const n=Math.max(0, pool.max!=null ? Math.min(pool.max, v+d) : v+d); pl[pool.key]=pool.spend ? pool.max-n : n; if(!pl[pool.key]) delete pl[pool.key]; });
+        const add=d=>set(()=>{ const n=Math.max(0, pool.max!=null ? Math.min(pool.max, v+d) : v+d); pl[pool.key]=pool.spend ? pool.max-n : n; if(!pl[pool.key]) delete pl[pool.key]; },'pool',()=>`${pool.label}: ${v} → ${this.poolVal(pool)}`);
         return el('div',{class:'vpool',dataset:{pool:pool.key},title:pool.tip},
           el('span',{class:'muted small',text:pool.label}),
           el('b',{text:pool.spend ? v+' / '+pool.max : pool.max!=null ? v+' / '+pool.max : String(v)}),
@@ -123,33 +135,36 @@ Object.assign(Builder,{
     // this turn's actions
     const A=this.actions();
     const act=(k,label,max)=>{ const u=A[k]||0, mx=max+(k==='standard'?(A.extra||0):0);
-      return el('button',{type:'button',class:'vact'+(u>=mx?' spent':''),dataset:{act:k},title:`${label}: ${Math.max(0,mx-u)} left (click to mark one used)`,onclick:()=>set(()=>{ A[k]=u>=mx?0:u+1; })},
+      return el('button',{type:'button',class:'vact'+(u>=mx?' spent':''),dataset:{act:k},title:`${label}: ${Math.max(0,mx-u)} left (click to mark one used)`,onclick:()=>set(()=>{ A[k]=u>=mx?0:u+1; },'action',()=>u>=mx?`${label} actions available again`:`${label} action used`)},
         el('span',{text:label}), el('b',{text:`${Math.max(0,mx-u)}/${mx}`})); };
     const actions=el('div',{class:'vacts'}, el('span',{class:'muted small',text:'This turn'}),
       act('standard','Standard',1), act('move','Move',1), act('minor','Minor',1),
       el('span',{class:'muted small',text:'Each round'}), act('immediate','Immediate',1),
-      el('button',{class:'btn small primary nextturn',type:'button',text:'Next turn ▸',title:'Start of your turn: your actions come back; effects that last until the start of your next turn end',onclick:()=>set(()=>this.nextTurn())}));
+      el('button',{class:'btn small primary nextturn',type:'button',text:'Next turn ▸',title:'Start of your turn: your actions come back; effects that last until the start of your next turn end',onclick:()=>this.apply({type:'turnStart'})}));
     const nums=el('div',{class:'vchips'},
       ...DEF_NAMES.map(([n,l])=>chip(l,n)), chip('Init','Initiative'), chip('Speed','Speed'),
       passive('Pass. Insight','Insight'), passive('Pass. Perception','Perception'),
       el('span',{class:'vsep'}),
       ...ABILITIES.map(a=>{ const v=this.sv(a), m=Math.floor((v-10)/2); return el('div',{class:'vchip abil',title:`${a} ${v}: modifier ${fmt(m)}, with half your level ${fmt(m+Math.floor(st.level/2))}`}, el('span',{text:a.slice(0,3).toUpperCase()+' '+v}), el('b',{text:fmt(m)})); }));
-    const cond=P.conditions.length||P.effects.length ? el('div',{class:'vconds'},
-      ...P.conditions.map(c=>el('span',{class:'vcond'+(P.remind && c.dur==='save ends'?' remind':'')}, el('span',{text:c.name}), c.note?' '+c.note:'', el('small',{text:' · '+(c.dur||'')}),
-        el('button',{class:'x',type:'button','aria-label':'Remove '+c.name,text:'×',onclick:()=>set(()=>{ P.conditions=P.conditions.filter(x=>x!==c); })}))),
-      ...P.effects.map(e=>el('span',{class:'vcond eff'+(P.remind && e.dur==='save ends'?' remind':'')}, `${e.stat}${e.kw?' ('+e.kw+')':''}${e.kws?.length?' ('+e.kws.join(', ')+')':''}${e.melee?' (melee)':''} ${fmt(+e.value)}${e.dtype?' '+e.dtype:''}`, e.note?el('small',{text:' '+e.note}):null, el('small',{text:' · '+(e.dur||'')}),
-        el('button',{class:'x',type:'button','aria-label':'Remove effect',text:'×',onclick:()=>set(()=>{ P.effects=P.effects.filter(x=>x!==e); })})))) : null;
+    const Q=P.quarry && this.quarryDice();
+    const cond=P.conditions.length||P.effects.length||Q ? el('div',{class:'vconds'},
+      Q ? el('span',{class:'vcond quarry',title:'Once per round, when you hit your quarry: extra damage. Tick "Quarry" next to a weapon in a power\'s window to roll it.'}, el('span',{text:"Hunter's Quarry"}), el('small',{text:' · '+Q.text+' damage, once per round'}),
+        el('button',{class:'x',type:'button','aria-label':"End Hunter's Quarry",text:'×',onclick:()=>{ delete P.quarry; this.logged('endQuarry',"Hunter's Quarry ended"); }})) : null,
+      ...P.conditions.map(c=>el('span',{class:'vcond'+(P.remind && c.dur==='save ends'?' remind':'')}, c.dur==='save ends' ? this.saveBtn(c.name,()=>this.rollSaveAgainst('cond',c.id)) : el('span',{text:c.name}), c.note?' '+c.note:'', el('small',{text:' · '+(c.dur||'')}), this.rollResult('save:'+c.id),
+        el('button',{class:'x',type:'button','aria-label':'Remove '+c.name,text:'×',onclick:()=>this.apply({type:'removeCondition',id:c.id})}))),
+      ...P.effects.map(e=>el('span',{class:'vcond eff'+(P.remind && e.dur==='save ends'?' remind':'')}, e.dur==='save ends' && e.id!=null ? this.saveBtn('',()=>this.rollSaveAgainst('eff',e.id)) : null, `${e.stat}${e.kw?' ('+e.kw+')':''}${e.kws?.length?' ('+e.kws.join(', ')+')':''}${e.melee?' (melee)':''} ${fmt(+e.value)}${e.dtype?' '+e.dtype:''}`, e.note?el('small',{text:' '+e.note}):null, el('small',{text:' · '+(e.dur||'')}), e.id!=null ? this.rollResult('save:'+e.id) : null,
+        el('button',{class:'x',type:'button','aria-label':'Remove effect',text:'×',onclick:()=>{ if(e.id!=null) this.apply({type:'removeEffect',id:e.id}); else set(()=>{ P.effects=P.effects.filter(x=>x!==e); },'removeEffect',`${fmt(+e.value)} ${e.stat} ended`); }})))) : null;
     // the companions' hit points: smaller bars under yours, using the same amount
     const petBars=[...this.pets(),...this.mounts()].filter(x=>x.max>0).map(x=>{
       const S=((P.pets ||= {})[x.key] ||= {}); if(S.hp==null||S.hp>x.max) S.hp=x.max;
       const ph=Math.max(0,Math.min(100,S.hp/x.max*100)), down=S.hp<=0, bl=!down && S.hp<=Math.floor(x.max/2);
-      const takeP=fn=>{ const n=Math.max(0,parseInt(amount.value,10)||0); if(!n) return; this.hpAmt=0; set(()=>fn(n)); };
+      const takeP=(fn,what)=>{ const n=Math.max(0,parseInt(amount.value,10)||0); if(!n) return; this.hpAmt=0; const was=S.hp; set(()=>fn(n),'companionHP',()=>`${x.name}: ${what} ${n}, ${was} → ${S.hp} HP`); };
       return el('div',{class:'vpet'+(down?' dying':bl?' bloodied':'')},
         el('div',{class:'vhptop'}, el('span',{class:'small'}, el('b',{text:x.name}), x.name!==x.kind?el('span',{class:'muted',text:' ('+x.kind+')'}):null), down?el('span',{class:'vstate',text:'Down'}):bl?el('span',{class:'vstate',text:'Bloodied'}):null),
         el('div',{class:'vpetrow'}, el('b',{text:S.hp}), el('span',{class:'muted small',text:' / '+x.max}),
           el('div',{class:'vbar'}, el('i',{style:`width:${ph}%`})),
-          el('button',{class:'btn small dmg',type:'button',text:'Damage',title:'Uses the amount above',onclick:()=>takeP(n=>{ S.hp=Math.max(-Math.floor(x.max/2)-1,S.hp-n); })}),
-          el('button',{class:'btn small heal',type:'button',text:'Heal',title:'Uses the amount above',onclick:()=>takeP(n=>{ S.hp=Math.min(x.max,Math.max(0,S.hp)+n); })})));
+          el('button',{class:'btn small dmg',type:'button',text:'Damage',title:'Uses the amount above',onclick:()=>takeP(n=>{ S.hp=Math.max(-Math.floor(x.max/2)-1,S.hp-n); },'took damage')}),
+          el('button',{class:'btn small heal',type:'button',text:'Heal',title:'Uses the amount above',onclick:()=>takeP(n=>{ S.hp=Math.min(x.max,Math.max(0,S.hp)+n); },'healed')})));
     });
     const box=el('div',{class:'vitals'}, head, el('div',{class:'vgrid'}, hpBox, surgeBox, deathBox, apBox), petBars.length?el('div',{class:'vpets'},...petBars):null, actions, nums, cond);
     if(cond) linkTerms(cond,'');
@@ -182,10 +197,18 @@ Object.assign(Builder,{
   /* a power's bonuses to you for a while ("you gain a +2 power bonus to AC and Reflex until the end of your next
      turn"), from its Effect: put on the numbers when it's used, until "Next turn" (or a rest) ends them */
   selfEffects(p){
-    const P=this.play(), t=sp(p,'Effect'), re=/\byou gain an? \+(\d+) (?:(\w+) )?bonus to (?:the |your )?([^.;]+?) until the (end of your next turn|start of your next turn|end of the encounter)/gi;
+    const P=this.play(), t=sp(p,'Effect');
     P.effects=P.effects.filter(x=>x.from!=='power:'+p.id);
-    for(const m of t.matchAll(re)){
-      const v=+m[1], type=m[2]&&!/^an?$/i.test(m[2])?m[2][0].toUpperCase()+m[2].slice(1):'', what=m[3].toLowerCase(), dur=m[4].toLowerCase(), stats=[];
+    // each sentence with a duration ("until the end of the encounter", before or after) and "you gain a +2 bonus to …"
+    const found=[];
+    for(const sen of t.split(/(?<=\.)\s+/)){
+      const dm=/until the (end of your next turn|start of your next turn|end of the encounter)/i.exec(sen); if(!dm) continue;
+      for(const m of sen.matchAll(/\byou gain an? \+(\d+) (?:(\w+) )?bonus to (?:the |your )?([^.;]+?)(?= until\b|[.;]|$)/gi)) found.push([m[1],m[2],m[3],dm[1]]);
+      // "your speed increases by 2"
+      for(const m of sen.matchAll(/\byour speed increases by (\d+)/gi)) found.push([m[1],'','speed',dm[1]]);
+    }
+    for(const m of found){
+      const v=+m[0], type=m[1]&&!/^an?$/i.test(m[1])?m[1][0].toUpperCase()+m[1].slice(1):'', what=m[2].toLowerCase(), dur=m[3].toLowerCase(), stats=[];
       if(/all defenses/.test(what)) stats.push('All defenses');
       else for(const [w,stat] of [['ac','AC'],['armor class','AC'],['fortitude','Fortitude'],['reflex','Reflex'],['will','Will']]) if(new RegExp('\\b'+w+'\\b').test(what)) stats.push(stat);
       if(/attack rolls?/.test(what)) stats.push('Attack rolls');
@@ -194,6 +217,16 @@ Object.assign(Builder,{
       if(/saving throws?/.test(what)) stats.push('Saving throws');
       for(const k of SKILLS) if(new RegExp('\\b'+k+'\\b','i').test(what)) stats.push(k);
       for(const stat of stats) if(EFFECT_STATS.some(([k])=>k===stat)) P.effects.push({id:Date.now()+P.effects.length, stat, value:v, type, note:p.name, dur, from:'power:'+p.id});
+    }
+    // regeneration ("you gain regeneration 2 while you are bloodied", "regeneration equal to 2 + your Constitution modifier until the end of the encounter")
+    const mod=a=>Math.floor((this.sv(a)-10)/2);
+    for(const m of t.matchAll(/\byou (?:gain|have) regeneration (?:(\d+)|equal to (?:(\d+) \+ )?your (\w+) modifier)([^.]*)/gi)){
+      const a=m[3] && ABILITIES.find(x=>x.toLowerCase()===m[3].toLowerCase()); let v=m[1] ? +m[1] : a ? (+m[2]||0)+mod(a) : 0;
+      // "Level 11: Regeneration 4." — the highest one the character has reached
+      for(const l of t.matchAll(/Level (\d+): Regeneration (\d+)/gi)) if(+l[1]<=(this.st?.level||1)) v=Math.max(v,+l[2]);
+      if(v<=0) continue;
+      const d=/until the (end of your next turn|start of your next turn|end of the encounter)/i.exec(m[4]+' '+t)?.[1]?.toLowerCase() || 'end of the encounter';
+      P.effects.push({id:Date.now()+P.effects.length+0.5, stat:'Regeneration', value:v, note:p.name, dur:d, from:'power:'+p.id, whenBloodied:/while you are bloodied/i.test(t.slice(Math.max(0,t.lastIndexOf('.',m.index)+1), m.index)+m[0])});
     }
   },
   // mark the action a power takes ("Standard Action", "Minor Action", "Immediate Interrupt"...)
@@ -337,7 +370,7 @@ Object.assign(Builder,{
     const plan=this.planActions(['minor']), ok=!!plan[0].from;
     return this.litActions(el('button',{class:'btn small pstow',type:'button',text:'Stow',title:'Put it away again',onclick:()=>{
       const P=this.play(), d0=()=>document.getElementById('sheetDetail');
-      const done=()=>{ delete P.ready[it.uid]; d0().close(); document.querySelectorAll('.vact.next').forEach(c=>c.classList.remove('next')); this.changed(); };
+      const done=()=>{ delete P.ready[it.uid]; d0().close(); document.querySelectorAll('.vact.next').forEach(c=>c.classList.remove('next')); this.logged('stowItem','Stowed '+itemName(it),{item:it.uid}); };
       const btn=(cls,title,sub,onclick)=>el('button',{class:'btn '+cls,type:'button',onclick}, el('b',{text:title}), sub ? el('span',{class:'small'},...[].concat(sub)) : null);
       this.openDetail(box=>box.append(el('h3',{text:itemName(it)}), el('p',{class:'muted',text:'Put it back in your pack or on your belt. Stowing an item is a minor action.'}),
         el('div',{class:'choicebtns'},
@@ -354,24 +387,26 @@ Object.assign(Builder,{
   /* using a consumable: it has to be in hand first. Taking it out of a pack or belt is a minor action, so it can be
      prepared ahead of time, or taken out and used in one go. With no action left, it can still be done for free
      (when the DM allows). use() removes one from the inventory. */
-  itemChoice(it, action, use){
+  itemChoice(it, action, useIt){
     const P=this.play(); P.ready ||= {};
+    let note='';
+    const use=()=>{ note=this.consumeEffects(it); useIt(); };      // a potion's healing surge, hit points... (play.js)
     const ready=!!P.ready[it.uid];
     const name=itemName(it), verb=/potion|elixir|draught|philter/i.test(name)?'drink it':'use it';
     const plan=this.itemPlan(it,action), canUse=plan.every(x=>x.from);
     const whats=plan.map((x,i)=>!ready && i===0 ? 'take it out' : verb);
     const prep=this.planActions(['minor']), canPrep=!!prep[0].from;
     const d0=()=>document.getElementById('sheetDetail');
-    const done=()=>{ d0().close(); this.changed(); };
+    const done=(type,text)=>{ d0().close(); this.logged(type,text+(note?': '+note:''),{item:it.uid}); };
     const btn=(cls,title,sub,onclick)=>el('button',{class:'btn '+cls,type:'button',onclick}, el('b',{text:title}), sub ? el('span',{class:'small'},...[].concat(sub)) : null);
     this.openDetail(box=>{
       box.append(el('h3',{text:name+(it.qty>1?' ×'+it.qty:'')}),
         el('p',{class:'muted',text: ready ? 'It is in your hand, ready to use.' : 'It is stowed in your pack or on your belt. Taking it out is a minor action.'}),
         el('div',{class:'choicebtns'},
-          ready ? null : canPrep ? btn('','Prepare',['Take it out now: ', ...this.planWords(prep,['take it out']), '.'],()=>{ this.planActions(['minor'],true); P.ready[it.uid]=true; done(); }) : null,
-          ready ? null : btn('freeact','Free prepare',(canPrep?'':'No action left this turn. ')+'Take it out without using an action (if your DM allows).',()=>{ P.ready[it.uid]=true; done(); }),
-          canUse ? btn('primary','Use',[plan.length ? 'Uses ' : (/free/i.test(action)?'A free action.':'No action needed.'), ...(plan.length?[...this.planWords(plan,whats),'.']:[]), ' One is taken from the inventory.'],()=>{ this.planActions(plan.map(x=>x.k),true); delete P.ready[it.uid]; use(); done(); }) : null,
-          plan.length ? btn((canUse?'':'primary ')+'freeact','Free use',[canUse?'':'Not enough actions left this turn. ', 'Use it without using any action (if your DM allows). One is taken from the inventory.'],()=>{ delete P.ready[it.uid]; use(); done(); }) : null,
+          ready ? null : canPrep ? btn('','Prepare',['Take it out now: ', ...this.planWords(prep,['take it out']), '.'],()=>{ this.planActions(['minor'],true); P.ready[it.uid]=true; done('prepareItem','Took out '+name); }) : null,
+          ready ? null : btn('freeact','Free prepare',(canPrep?'':'No action left this turn. ')+'Take it out without using an action (if your DM allows).',()=>{ P.ready[it.uid]=true; done('prepareItem','Took out '+name+' (free)'); }),
+          canUse ? btn('primary','Use',[plan.length ? 'Uses ' : (/free/i.test(action)?'A free action.':'No action needed.'), ...(plan.length?[...this.planWords(plan,whats),'.']:[]), ' One is taken from the inventory.'],()=>{ this.planActions(plan.map(x=>x.k),true); delete P.ready[it.uid]; use(); done('useItem','Used '+name); }) : null,
+          plan.length ? btn((canUse?'':'primary ')+'freeact','Free use',[canUse?'':'Not enough actions left this turn. ', 'Use it without using any action (if your DM allows). One is taken from the inventory.'],()=>{ delete P.ready[it.uid]; use(); done('useItem','Used '+name+' (free)'); }) : null,
           btn('','Cancel','',()=>d0().close())));
     });
   },
@@ -381,9 +416,14 @@ Object.assign(Builder,{
       if(x.dur==='end of your next turn'){ x.turns=(x.turns||0)+1; return x.turns<2; }
       return true; };
     P.effects=P.effects.filter(keep); P.conditions=P.conditions.filter(keep);
+    // regeneration: at the start of the turn, with at least 1 hit point; only the largest counts
+    let regen=0; for(const e of P.effects) if(e.stat==='Regeneration' && !(e.whenBloodied && !P.bloodied)) regen=Math.max(regen,+e.value||0);
+    for(const c of P.conditions){ const m=/regeneration (\d+)/i.exec(c.name+' '+(c.note||'')); if(m) regen=Math.max(regen,+m[1]); }
+    let got=0; if(regen && P.hp>=1){ const was=P.hp; P.hp=Math.min(this.maxHP(),P.hp+regen); got=P.hp-was; }
     // a reminder to roll saving throws: highlighted until the next click anywhere
     P.remind=[...P.effects,...P.conditions].some(x=>x.dur==='save ends');
     if(P.remind) setTimeout(()=>document.addEventListener('click',()=>{ P.remind=false; document.querySelectorAll('.vcond.remind').forEach(x=>x.classList.remove('remind')); },{once:true}),0);
+    return got;
   },
   shortRest(){
     const P=this.play();
@@ -453,8 +493,8 @@ Object.assign(Builder,{
     const eDur=el('select',{'aria-label':'Lasts'}, ...DURATIONS.map(d=>el('option',{text:d})));
     const condCard=el('div',{class:'bcard'}, el('h3',{text:'Conditions and effects'}),
       el('p',{class:'muted small',text:'Shown in the bar on top. Speed, prone and restrained are applied to the numbers; bonuses and penalties are added to what they change. “Next turn” ends effects that last until the start of your next turn; a short rest ends everything except “until removed”.'}),
-      el('div',{class:'brow wrap'}, cSel, cNote, cDur, el('button',{class:'btn small',type:'button',text:'Add condition',onclick:()=>{ P.conditions.push({name:cSel.value,note:cNote.value.trim(),dur:cDur.value}); this.changed(); }})),
-      el('div',{class:'brow wrap',style:'margin-top:8px'}, eStat, eVal, eNote, eDur, el('button',{class:'btn small',type:'button',text:'Add bonus / penalty',onclick:()=>{ const v=parseInt(eVal.value,10); if(!v) return; P.effects.push({id:Date.now(),stat:eStat.value,value:v,note:eNote.value.trim(),dur:eDur.value}); this.changed(); }})));
+      el('div',{class:'brow wrap'}, cSel, cNote, cDur, el('button',{class:'btn small',type:'button',text:'Add condition',onclick:()=>this.apply({type:'addCondition',name:cSel.value,note:cNote.value.trim(),dur:cDur.value})})),
+      el('div',{class:'brow wrap',style:'margin-top:8px'}, eStat, eVal, eNote, eDur, el('button',{class:'btn small',type:'button',text:'Add bonus / penalty',onclick:()=>{ const v=parseInt(eVal.value,10); if(!v) return; this.apply({type:'addEffect',stat:eStat.value,value:v,note:eNote.value.trim(),dur:eDur.value}); }})));
     // bonuses that only count sometimes ("+2 AC against opportunity attacks"); a manifestation's own bonuses are on while it's chosen
     const manifOther=c=>{ const m=/while manifesting (\w+)/i.exec(c||''); return m && m[1].toLowerCase()!==(P.manifest||'').toLowerCase(); };
     const conds=st.adds.filter(a=>a.cond && !condActive(a.cond,this.ch) && !manifOther(a.cond) && /^(AC|Fortitude Defense|Reflex Defense|Will Defense|Saving Throws|Death Saving Throws|Speed|Initiative|attack rolls|damage rolls|resist:.*)$/i.test(a.stat));
@@ -464,7 +504,7 @@ Object.assign(Builder,{
     const race=[...st.granted.values()].find(e=>e.type==='Race');
     const defCard=el('div',{class:'bcard'}, el('h3',{text:'Defenses, saves and senses'}),
       el('div',{class:'kv'}, ...DEF_NAMES.flatMap(([n,l])=>[el('span',{text:l}), el('b',{text:this.sv(n)})]),
-        el('span',{text:'Saving throws'}), el('b',{text:fmt(this.sv('Saving Throws'))}),
+        el('span',{text:'Saving throws'}), el('b',{}, fmt(this.sv('Saving Throws')), ' ', this.rollCell('save',()=>this.rollSave('save'),'span')),
         el('span',{text:'Resistances'}), el('b',{text:resist.length?resist.map(([d,v])=>`${v} ${d}`).join(', '):'—'}),
         el('span',{text:'Vision'}), el('b',{text:sp(race,'Vision')||'Normal'}),
         P.manifest ? el('span',{text:'Manifestation'}) : null, P.manifest ? el('b',{text:P.manifest}) : null),
@@ -488,8 +528,15 @@ Object.assign(Builder,{
     // a genasi manifestation's power works only while manifesting it
     const src=[...this.st.granted.values()].find(e=>e.type==='Racial Trait' && /soul$/i.test(e.name) && e.rules?.some(([t,a])=>t==='grant' && a.name===p.id));
     if(src && this.manifestations().length>1){ const ok=src.name.toLowerCase()===(this.play().manifest||'').toLowerCase(); if(!ok) return {need:'manifest', ok:false, text:'Only while manifesting '+src.name}; }
-    const t=(sp(p,'Trigger')+' '+sp(p,'Requirement')).toLowerCase();
-    if(/bloodied/.test(t) && /\byou\b|while/.test(t)) return {need:'bloodied', ok:!!this.play().bloodied};
+    const t=(sp(p,'Trigger')+' '+sp(p,'Requirement')).toLowerCase(), bl=!!this.play().bloodied;
+    if(!/bloodied/.test(t)) return null;
+    // "you must not be bloodied" (Sacred Beneficence, Wyrm Form…): only until the character is bloodied
+    if(/\b(?:must not be|must be not|not be|aren't|are not)\b[^.]*bloodied/.test(t)) return {need:'unbloodied', ok:!bl, text:bl?'Only while not bloodied':'Available: you are not bloodied'};
+    // someone else being bloodied ("an enemy becomes bloodied", "you or an ally is bloodied", "a bloodied enemy"): no gate
+    if(/\byou or (?:an?|the|your) (?:ally|target)\b/.test(t)) return null;
+    // the character itself: "you must be bloodied", "you are bloodied by an attack", "while you are bloodied", "bloodies you"
+    if(/\byou (?:must )?(?:be|are|become|first become|must have started this turn)\b[^.]*bloodied|while (?:you are |you're )?bloodied|you're bloodied|bloodies you/.test(t))
+      return {need:'bloodied', ok:bl};
     return null;
   },
   // power cards in a column: name, action and range, the worked-out numbers, and a Use button
@@ -530,7 +577,7 @@ Object.assign(Builder,{
           el('div',{class:'muted small'}, p.aura ? String(p.text).slice(0,90)+(String(p.text).length>90?'…':'') : [free?'Free (no action)':sp(p,'Action Type'), sp(p,'Attack Type')].filter(Boolean).join(' · '), ' ', p.aura?null:this.usesMark(pplan),
             uses ? el('span',{class:'usesleft'+(left===0?' none':''),title:(uses.shared?'Shared by your '+uses.shared+'. ':'')+'Only once per round.',text:left+' of '+uses.max+' left'+(uses.per==='day'?' today':'')}) : null,
             uses?.more?.length ? el('span',{class:'usesmore',role:'button',tabindex:0,text:'+1 use',title:'Another use this encounter ('+uses.more.join(', ')+')',
-              onclick:ev=>{ ev.stopPropagation(); P.used['+'+uses.key]=(+P.used['+'+uses.key]||0)+1; this.changed(); }}) : null),
+              onclick:ev=>{ ev.stopPropagation(); P.used['+'+uses.key]=(+P.used['+'+uses.key]||0)+1; this.logged('extraUse','Another use of '+p.name,{power:p.id}); }}) : null),
           beastBasic&&P.prompt&&(!p.pet||this.ch.details?.freeBeasts) ? el('div',{class:'pgate',text:'Your companion can make this attack now'+(P.prompt.free?' (free action)':'')}) : null,
           summary ? el('div',{class:'patk',text:summary+(calc.rows.length>1?`  +${calc.rows.length-1} more`:'')}) : null,
           calc.rows.length && !p.pet && !p.virtual && p!==CHARGE && this.poolDamageText() ? el('div',{class:'phint',text:this.poolDamageText()}) : null,
@@ -540,12 +587,15 @@ Object.assign(Builder,{
           gate ? el('div',{class:'pgate',text:gate.text || (gate.ok?'Available: you are bloodied':'Only while bloodied')}) : null),
         p.aura ? el('span',{class:'muted small',text:'always on'}) : el('button',{class:'btn small puse'+(used||petDone?' on':''),type:'button',text:used||petDone?'Used':'Use',
           title:petDone?'Mark as available again':limited?(used?'Mark as available again':'Mark as used (and the action it takes)'):'Mark the action it takes',
-          onclick:()=>{ if(petDone){ delete P.petActed[petKey]; }      // marked by mistake: available again
-            else if(used && uses){ P.used[uses.key]=Math.max(0,(+P.used[uses.key]||0)-1); if(!P.used[uses.key]) delete P.used[uses.key]; P.effects=P.effects.filter(x=>x.from!=='power:'+p.id); }
-            else if(used){ delete P.used[p.id]; if(p.name==='Second Wind') P.secondWind=false; P.effects=P.effects.filter(x=>x.from!=='power:'+p.id); }
+          onclick:()=>{ let what='Used '+p.name, type='usePower';
+            if(petDone){ delete P.petActed[petKey]; what=p.name+' marked available again'; type='unusePower'; }      // marked by mistake: available again
+            else if(used && uses){ what=p.name+' marked available again'; type='unusePower'; P.used[uses.key]=Math.max(0,(+P.used[uses.key]||0)-1); if(!P.used[uses.key]) delete P.used[uses.key]; P.effects=P.effects.filter(x=>x.from!=='power:'+p.id); }
+            else if(used){ what=p.name+' marked available again'; type='unusePower'; delete P.used[p.id]; if(p.name==='Second Wind') P.secondWind=false; P.effects=P.effects.filter(x=>x.from!=='power:'+p.id); }
             else if(p.name==='Second Wind'){ if(!this.secondWind()) return; P.used[p.id]=1; }      // the same as the button in the bar
             else doUse();
-            this.changed(); }}));
+            this.logged(type,what,{power:p.id}); }}));
+      // rolling the power's attack uses it, like the Use button (not again for more rolls of it in the same turn)
+      (this._powerUse ||= {})[p.id]=()=>{ if(petDone || used || p.name==='Second Wind') return false; doUse(); return true; };
       // using the power (or one of its augmented versions: ver, paid for with power points)
       const doUse=ver=>{
               if(uses) P.used[uses.key]=(+P.used[uses.key]||0)+1; else if(limited) P.used[p.id]=1;
@@ -565,14 +615,14 @@ Object.assign(Builder,{
       if(ab) for(const a of augs){ const c=this.powerCalc(a.el), f=c.rows[0], txt=f ? `${fmt(f.atk)} vs ${f.def}${f.dmg && /d\d|\[W\]/i.test(f.dmg)?' · '+f.dmg:''}` : '';
         const b=el('button',{class:'btn small paug',type:'button',disabled:used||noAct||ppLeft<a.cost,
           title:(ppLeft<a.cost?'Not enough power points. ':'')+'Use it augmented: spend '+a.cost+' power point'+(a.cost>1?'s':'')+'.'+['Hit','Effect','Miss'].map(k=>sp(a.el,k)?'\n'+k+': '+sp(a.el,k):'').join(''),
-          onclick:ev=>{ ev.stopPropagation(); (P.pools ||= {})[ppPool.key]=(+P.pools[ppPool.key]||0)+a.cost; doUse(a.el); this.changed(); }},
+          onclick:ev=>{ ev.stopPropagation(); (P.pools ||= {})[ppPool.key]=(+P.pools[ppPool.key]||0)+a.cost; doUse(a.el); this.logged('usePower',`Used ${p.name}, augmented (${a.cost} power point${a.cost>1?'s':''})`,{power:p.id, augment:a.el.id}); }},
           el('b',{text:'Augment '+a.cost}), txt ? ' '+txt : '');
         ab.append(b); }
       // an active stance or rage: what it does, and a button to end it
       if(isAct){
         const cl=this.activeClauses(p).map(c=>this.workOut(c));
         if(cl.length) row.querySelector('.pmain').append(el('div',{class:'phint'}, el('b',{text:'Active:'}), cl.length>1 ? el('ul',{class:'activelist'}, ...cl.map(c=>el('li',{text:c}))) : ' '+cl[0]));
-        const endBtn=el('button',{class:'btn small pend',type:'button',text:'End',title:'End the '+akind+' (no action)',onclick:()=>{ this.endActive(akind); this.changed(); }});
+        const endBtn=el('button',{class:'btn small pend',type:'button',text:'End',title:'End the '+akind+' (no action)',onclick:()=>{ this.endActive(akind); this.logged('endActive','Ended '+p.name,{power:p.id}); }});
         const use=row.querySelector('.puse'); const col=el('div',{class:'pbtns'}); use.replaceWith(col); col.append(use,endBtn);
       }
       row.querySelector('.pmain').onclick=()=>this.openDetail(box=>this.powerDetail(box,p,calc));
@@ -586,10 +636,11 @@ Object.assign(Builder,{
   openDetail(fill){
     let d=document.getElementById('sheetDetail');
     if(!d){ d=el('dialog',{id:'sheetDetail',class:'sheetdlg'}); $('#builder').append(d);
-      d.addEventListener('click',e=>{ if(e.target===d) d.close(); }); }
+      d.addEventListener('click',e=>{ if(e.target===d) d.close(); });
+      d.addEventListener('close',()=>this.placeDocks()); }
     const body=el('div',{class:'sheetdlgbody'});
     d.replaceChildren(el('button',{class:'x dlgx',type:'button','aria-label':'Close',text:'×',onclick:()=>d.close()}), body);
-    fill(body); d.showModal(); d.scrollTop=0;
+    fill(body); d.showModal(); d.scrollTop=0; this.placeDocks();
   },
   // the full power card (without other powers that have their own entry), then the numbers for each weapon
   powerDetail(box,p,calc){
@@ -608,14 +659,22 @@ Object.assign(Builder,{
     }
     box.append(card);
     if(calc.rows.length){
-      const t=el('table',{class:'atktable'}, el('tr',{}, el('th',{text:calc.weaponPower?'Weapon':calc.implPower?'Implement':''}), el('th',{text:'Attack'}), el('th',{text:'Damage'}), el('th',{})));
-      for(const r of calc.rows){
-        const how=el('tr',{class:'how',hidden:true}, el('td',{colspan:4},
+      const Qd=calc.rows.some(r=>r.dmg) && this.quarryDice();
+      const t=el('table',{class:'atktable'}, el('tr',{}, el('th',{text:calc.weaponPower?'Weapon':calc.implPower?'Implement':''}), el('th',{text:'Attack'}), el('th',{text:'Damage'}), Qd ? el('th',{text:'Quarry'}) : null, el('th',{}), el('th',{})));
+      for(const [ri,r] of calc.rows.entries()){
+        const key='atk:'+(p.id||p.name)+':'+ri, res=el('span',{class:'rollres'});
+        // Hunter's Quarry: ticked, its extra damage dice are rolled with the damage
+        const qbox=Qd && r.dmg ? el('input',{type:'checkbox',checked:!!this.quarryTick?.[key],title:"Add Hunter's Quarry damage ("+Qd.text+') to this roll','aria-label':"Hunter's Quarry damage",
+          onchange:()=>{ (this.quarryTick ||= {})[key]=qbox.checked; }}) : null;
+        const rollBtn=el('button',{type:'button',class:'btn small rollbtn',title:'Roll the attack'+(r.dmg?' and its damage':''),onclick:()=>{
+          const e=this.rollAttack(p,r,key,{quarry:!!qbox?.checked}); res.replaceChildren(e?this.rollChips(e,true):''); }}, dieSvg(20,null), 'Roll');
+        const how=el('tr',{class:'how',hidden:true}, el('td',{colspan:Qd?6:5},
           el('div',{class:'howcols'},
             el('div',{}, el('b',{text:'Attack '+fmt(r.atk)}), el('ul',{}, ...r.atkParts.map(([v,l])=>el('li',{text:`${fmt(v)} ${l}`})))),
             r.dmg ? el('div',{}, el('b',{text:'Damage '+r.dmg}), el('ul',{}, ...(r.dice?[el('li',{text:r.dice+' '+r.diceNote})]:[]), ...r.dmgParts.map(([v,l])=>el('li',{text:`${fmt(v)} ${l}`})))) : null)));
-        t.append(el('tr',{}, el('td',{text:r.weapon}), el('td',{text:`${fmt(r.atk)} vs ${r.def}`}), el('td',{text:r.dmg||'—'}),
-          el('td',{}, el('button',{class:'linkbtn',type:'button',text:'how?',onclick:()=>{ how.hidden=!how.hidden; }}))), how);
+        t.append(el('tr',{}, el('td',{}, r.weapon, r.range ? el('div',{class:'muted small',text:r.range,title:'Distant: +2 to the range of ranged and area attack powers used through this implement'}) : null), el('td',{text:`${fmt(r.atk)} vs ${r.def}`}), el('td',{text:r.dmg||'—'}),
+          Qd ? el('td',{class:'qcell'}, qbox ? el('label',{class:'small'}, qbox, ' '+Qd.text) : null) : null,
+          el('td',{}, el('button',{class:'linkbtn',type:'button',text:'how?',onclick:()=>{ how.hidden=!how.hidden; }})), el('td',{class:'rollcell'}, rollBtn, res)), how);
       }
       box.append(t);
     }
@@ -676,7 +735,7 @@ Object.assign(Builder,{
           : el('button',{class:'btn small puse'+(u?' on':''),type:'button',text:u?'Used':'Use',title:daily?`Daily item powers: ${used} of ${dailyMax} used today`:'',onclick:async()=>{
               if(u){ delete P.itemUsed[key]; if(daily) P.dailyItemUses=Math.max(0,used-1); }
               else { if(daily && used>=dailyMax && !await ask('You have used all your daily item powers for today. Use anyway?')) return; P.itemUsed[key]=1; if(daily) P.dailyItemUses=used+1; this.planActions(iplan.map(x=>x.k),true); this.itemEffect(magic,pw); }
-              this.changed(); }}));
+              this.logged(u?'unuseItemPower':'useItemPower',(u?'Power of '+itemName(it)+' marked available again':'Used the power of '+itemName(it)),{item:it.uid}); }}));
       if(!u && !inHand && !iplan.every(x=>x.from)) row.classList.add('noact');
       row.querySelectorAll('.puse').forEach(b=>this.litActions(b,iplan));
       row.querySelector('.pmain').onclick=()=>this.openDetail(box=>{ const c=el('div',{class:'pcard entry'}); this.renderElement(c,magic.id); box.append(c); });
@@ -1077,10 +1136,19 @@ Object.assign(Builder,{
         || (base?.type==='Weapon' && [base.name, ...sp(base,'Group').split(/\s*,\s*/).filter(Boolean).map(g=>g+' group')].some(n=>st.names.has('implement proficiency ('+n.toLowerCase()+')')));
       const used=isImpl ? implHeld.filter(asImpl) : [];
       for(const h of used){ const enh=h.magic && /\+\d/.test(sp(h.magic,'Enhancement')) ? h.magic : null;
-        rows.push({...one(null,enh,undefined,null,new Set(h.ctx)), weapon:wname(h.it, h.magic&&h.base?itemName({ids:[h.base.id,h.magic.id]}):(h.base||h.magic).name)}); }
+        rows.push({...one(null,enh,undefined,null,new Set(h.ctx)), weapon:wname(h.it, h.magic&&h.base?itemName({ids:[h.base.id,h.magic.id]}):(h.base||h.magic).name), range:this.distantRange(p,h.base)}); }
       if(!used.length) rows.push({...one(null,null,undefined,null,new Set()), weapon:isImpl?'none in hand':'—'});
     }
     return {rows, weaponPower:isWeapon, implPower:isImpl && !isWeapon, note: handsNote || (abilities.length>1 && !/highest/i.test(before) ? 'This power lets you choose the ability; the best one is used.' : '')};
+  },
+
+  // a superior implement with the Distant property (and its training feat): ranged and area powers through it reach 2 squares farther
+  distantRange(p,base){
+    if(base?.type!=='Superior Implement' || !/\bdistant\b/i.test(sp(base,'Properties'))) return '';
+    if(!this.st.names.has(('superior implement training ('+base.name+')').toLowerCase())) return '';
+    const t=String(sp(p,'Attack Type')||''); let changed=false;
+    const out=t.replace(/\b(Ranged|within) (\d+)/gi,(m,w,n)=>{ changed=true; return w+' '+(+n+2); });
+    return changed ? out+' (distant)' : '';
   },
 
   /* ---------- Skills & Abilities ---------- */
@@ -1093,25 +1161,30 @@ Object.assign(Builder,{
   skillsTab(){
     const st=this.st, L=st.level, half=Math.floor(L/2);
     const ab=el('div',{class:'bcard'}, el('h3',{text:'Ability scores'}),
-      el('table',{class:'sktable'}, el('tr',{}, el('th',{text:'Ability'}), el('th',{text:'Score'}), el('th',{text:'Modifier'}), el('th',{text:'+ half level'})),
-        ...ABILITIES.map(a=>{ const v=this.sv(a), m=Math.floor((v-10)/2); return el('tr',{}, el('td',{text:a}), el('td',{text:v}), el('td',{text:fmt(m)}), el('td',{class:'strong',text:fmt(m+half)})); })));
+      el('table',{class:'sktable'}, el('tr',{}, el('th',{text:'Ability'}), el('th',{text:'Score'}), el('th',{text:'Modifier'}), el('th',{text:'+ half level'}), el('th',{})),
+        ...ABILITIES.map(a=>{ const v=this.sv(a), m=Math.floor((v-10)/2); return el('tr',{}, el('td',{text:a}), el('td',{text:v}), el('td',{text:fmt(m)}), el('td',{class:'strong',text:fmt(m+half)}),
+          this.rollCell('abil:'+a,()=>this.rollCheck(a+' check',m+half,[[m,a+' modifier'],[half,'half your level']],'abil:'+a))); })));
     const rows=[];
     for(const k of SKILLS){
       const v=this.sv(k), tr=st.stat(k+' Trained')>0, a=this.skillAbility(k);
       const parts=st.stat.parts(k).filter(x=>x.value).map(x=>`${fmt(x.value)} ${x.type?x.type+' - ':''}${RULES.db.els[x.src]?.name||(x.src==='homebrew'?'house rule':x.src)||''}`);
-      const how=el('tr',{class:'how',hidden:true}, el('td',{colspan:4}, el('ul',{class:'plainlist small'}, ...(parts.length?parts:['(no separate parts)']).map(t=>el('li',{text:t})))));
+      const how=el('tr',{class:'how',hidden:true}, el('td',{colspan:5}, el('ul',{class:'plainlist small'}, ...(parts.length?parts:['(no separate parts)']).map(t=>el('li',{text:t})))));
+      const rparts=this.partsOf(k,a);
       rows.push(el('tr',{class:tr?'trained':''}, el('td',{}, el('button',{class:'linkbtn',type:'button',text:k,onclick:()=>{ how.hidden=!how.hidden; }})),
-        el('td',{class:'muted small',text:a?a.slice(0,3).toUpperCase():''}), el('td',{text:tr?'trained':''}), el('td',{class:'strong',text:fmt(v)})), how);
+        el('td',{class:'muted small',text:a?a.slice(0,3).toUpperCase():''}), el('td',{text:tr?'trained':''}), el('td',{class:'strong',text:fmt(v)}),
+        this.rollCell('skill:'+k,()=>this.rollCheck(k,v,rparts,'skill:'+k))), how);
     }
     const sk=el('div',{class:'bcard'}, el('h3',{text:'Skills'}), el('p',{class:'muted small',text:'Click a skill to see what adds up to it.'}), el('table',{class:'sktable'}, ...rows));
     // the companions' skills, beside yours: a skill that adds up to 0 is left out
     const petCards=this.pets().map(pet=>{
-      const list=this.petSkills(pet).filter(([,v])=>v!==0); if(!list.length) return null;
+      const list=this.petSkills(pet); if(!list.length) return null;
       const prow=[];
       for(const [k,v,tr,parts] of list){
-        const how=el('tr',{class:'how',hidden:true}, el('td',{colspan:3}, el('ul',{class:'plainlist small'}, ...parts.map(([x,l])=>el('li',{text:fmt(x)+' '+l})))));
+        const how=el('tr',{class:'how',hidden:true}, el('td',{colspan:4}, el('ul',{class:'plainlist small'}, ...(parts.length?parts:[[0,'(nothing adds to it)']]).map(([x,l])=>el('li',{text:(x?fmt(x)+' ':'')+l})))));
+        const key='pet:'+pet.name+':'+k;
         prow.push(el('tr',{class:tr?'trained':''}, el('td',{}, el('button',{class:'linkbtn',type:'button',text:k,onclick:()=>{ how.hidden=!how.hidden; }})),
-          el('td',{text:tr?'trained':''}), el('td',{class:'strong',text:fmt(v)})), how);
+          el('td',{text:tr?'trained':''}), el('td',{class:'strong',text:fmt(v)}),
+          this.rollCell(key,()=>this.rollCheck(pet.name+': '+k,v,parts.filter(([x])=>x),key))), how);
       }
       return el('div',{class:'bcard'}, el('h3',{text:pet.name+"'s skills"}), el('p',{class:'muted small',text:pet.name!==pet.kind?pet.kind:'Companion'}), el('table',{class:'sktable'}, ...prow));
     }).filter(Boolean);
@@ -1120,9 +1193,10 @@ Object.assign(Builder,{
       const prow=[];
       for(const k of SKILLS){
         const parts=[[this.sv(k),'your '+k],...st.stat.parts('FAMILIAR.'+k+' misc').filter(x=>x.value).map(x=>[x.value,RULES.db.els[x.src]?.name||''])].filter(([v])=>v);
-        const v=parts.reduce((t,[x])=>t+x,0); if(!v) continue;
-        const how=el('tr',{class:'how',hidden:true}, el('td',{colspan:3}, el('ul',{class:'plainlist small'}, ...parts.map(([x,l])=>el('li',{text:fmt(x)+' '+l})))));
-        prow.push(el('tr',{}, el('td',{}, el('button',{class:'linkbtn',type:'button',text:k,onclick:()=>{ how.hidden=!how.hidden; }})), el('td',{}), el('td',{class:'strong',text:fmt(v)})), how);
+        const v=parts.reduce((t,[x])=>t+x,0), key='fam:'+f.name+':'+k;
+        const how=el('tr',{class:'how',hidden:true}, el('td',{colspan:4}, el('ul',{class:'plainlist small'}, ...(parts.length?parts:[[0,'(nothing adds to it)']]).map(([x,l])=>el('li',{text:(x?fmt(x)+' ':'')+l})))));
+        prow.push(el('tr',{}, el('td',{}, el('button',{class:'linkbtn',type:'button',text:k,onclick:()=>{ how.hidden=!how.hidden; }})), el('td',{}), el('td',{class:'strong',text:fmt(v)}),
+          this.rollCell(key,()=>this.rollCheck(f.name+' familiar: '+k,v,parts,key))), how);
       }
       petCards.push(el('div',{class:'bcard'}, el('h3',{text:f.name+" familiar's skills"}), el('p',{class:'muted small',text:'Familiar: uses your bonuses for all skill checks'}), el('table',{class:'sktable'}, ...prow)));
     }
@@ -1356,8 +1430,8 @@ Object.assign(Builder,{
     const head=el('div',{class:'bcard wide'}, el('h3',{text:info[0]}), el('p',{class:'muted',text:info[1]}),
       el('div',{class:'spellstate'},
         el('span',{text:locked?'Prepared for today. You can change them after your next extended rest.':'You can prepare your spells now. When you are done, press Done preparing.'}),
-        locked ? el('button',{class:'btn small',type:'button',text:'Change anyway',title:'Change your spells before the next extended rest (if your DM allows)',onclick:()=>{ P.prepDone=false; this.changed(); }})
-               : el('button',{class:'btn small primary',type:'button',text:'Done preparing',title:'Keep these spells until your next extended rest',onclick:()=>{ P.prepDone=true; this.changed(); }})));
+        locked ? el('button',{class:'btn small',type:'button',text:'Change anyway',title:'Change your spells before the next extended rest (if your DM allows)',onclick:()=>{ P.prepDone=false; this.logged('prepare','Spells can be changed again'); }})
+               : el('button',{class:'btn small primary',type:'button',text:'Done preparing',title:'Keep these spells until your next extended rest',onclick:()=>{ P.prepDone=true; this.logged('prepare','Spells prepared for the day'); }})));
     const out=[head];
     const swap=mode==='witch' ? this.witchSwap() : null;
     // the witch's Swap… button and its list of wizard spells of the same kind and level, for one of her spells
@@ -1435,13 +1509,16 @@ Object.assign(Builder,{
       const key=(isDaily?'daily:':'enc:')+it.uid, u=!!P.itemUsed[key];
       const consumable=/consumable/i.test(Object.values(magic?.spec||{}).join(' ')) || /^(Alchemical Item|Consumable|Potion|Elixir|Ammunition)$/i.test(sp(magic,'Magic Item Type'));
       const d=el('div',{class:'pdetail',hidden:true});
-      const b=el('button',{class:'pmain',type:'button'}, label?el('span',{class:'muted small slotname',text:label}):null, el('b',{text:itemName(it)+(it.qty>1?' ×'+it.qty:'')}), consumable&&P.ready?.[it.uid]?el('span',{class:'inhandtag',text:'In hand'}):null, el('span',{class:'muted small',text:sp(e,'Magic Item Type')||e?.type||''}));
+      const b=el('button',{class:'pmain',type:'button'}, label?el('span',{class:'muted small slotname',text:label}):null, el('b',{text:itemName(it)+(it.qty>1?' ×'+it.qty:'')}),
+        // a superior implement without its training feat works only as a plain implement of its kind (no properties)
+        base?.type==='Superior Implement' && !this.st.names.has(('superior implement training ('+base.name+')').toLowerCase()) ? el('span',{class:'inhandtag',text:'No training: properties off',title:'Without Superior Implement Training ('+base.name+') it works as a plain '+(sp(base,'Group')||'implement').toLowerCase()+', without its properties'}) : null,
+        consumable&&P.ready?.[it.uid]?el('span',{class:'inhandtag',text:'In hand'}):null, el('span',{class:'muted small',text:sp(e,'Magic Item Type')||e?.type||''}));
       b.onclick=()=>{ d.hidden=!d.hidden; if(!d.hidden && !d.firstChild){ const c=el('div',{class:'pcard entry'}); this.renderElement(c,e.id);
         if(it.custom?.notes || it.custom?.silver) d.append(el('p',{class:'small',style:'white-space:pre-wrap'}, it.custom.silver?el('b',{text:'Silvered. '}):null, it.custom.notes||''));
         d.append(c); } };
       const act=(/(Standard|Minor|Move|Free|Immediate (?:Interrupt|Reaction)|No) Action/i.exec(pw.map(([,v])=>v).join(' '))||[])[0]||'';
       const ctl=consumable ? el('button',{class:'btn small',type:'button',text:'Use…',title:'Prepare it, or use one',onclick:()=>this.itemChoice(it,act,()=>{ it.qty=(it.qty||1)-1; if(it.qty<=0){ ch.items=(ch.items||[]).filter(x=>x!==it); for(const [s,uid] of Object.entries(eq)) if(uid===it.uid) delete eq[s]; } })})
-        : (isDaily||isEnc) ? el('button',{class:'btn small puse'+(u?' on':''),type:'button',text:u?'Power used':(isDaily?'Use daily power':'Use power'),onclick:async()=>{ if(u){ delete P.itemUsed[key]; if(isDaily) P.dailyItemUses=Math.max(0,used-1); } else { if(isDaily && used>=dailyMax && !await ask('You have used all your daily item powers for today. Use anyway?')) return; P.itemUsed[key]=1; if(isDaily) P.dailyItemUses=used+1; } this.changed(); }}) : el('span',{});
+        : (isDaily||isEnc) ? el('button',{class:'btn small puse'+(u?' on':''),type:'button',text:u?'Power used':(isDaily?'Use daily power':'Use power'),onclick:async()=>{ if(u){ delete P.itemUsed[key]; if(isDaily) P.dailyItemUses=Math.max(0,used-1); } else { if(isDaily && used>=dailyMax && !await ask('You have used all your daily item powers for today. Use anyway?')) return; P.itemUsed[key]=1; if(isDaily) P.dailyItemUses=used+1; } this.logged(u?'unuseItemPower':'useItemPower',(u?'Power of '+itemName(it)+' marked available again':'Used the power of '+itemName(it)),{item:it.uid}); }}) : el('span',{});
       const inHand=consumable && !!P.ready?.[it.uid];
       return [el('div',{class:'prow2'+(u?' used':'')+(inHand?' inhand':'')}, b, inHand ? el('div',{class:'pbtns'}, ctl, this.stowButton(it)) : ctl), d];
     };
@@ -1486,7 +1563,7 @@ Object.assign(Builder,{
     const famEl=fam && RULES.db.els[this.picksOf(fam)[0]];
     if(fam && famEl){
       const mode=P.familiar||'passive';
-      const btn=(m,l,t)=>el('button',{class:'btn small'+(mode===m?' primary':''),type:'button',text:l,title:t,onclick:()=>{ P.familiar=m; this.changed(); }});
+      const btn=(m,l,t)=>el('button',{class:'btn small'+(mode===m?' primary':''),type:'button',text:l,title:t,onclick:()=>{ P.familiar=m; this.logged('familiar','Familiar: '+l); }});
       out.push(el('div',{class:'bcard wide'}, el('div',{class:'stephead'}, el('h3',{text:'Familiar: '+famEl.name}),
           el('div',{class:'brow'}, btn('passive','Passive','On your person; can\'t be targeted or damaged'), btn('active','Active','Moves around; gives its active benefits; 1 hit point'), btn('destroyed','Destroyed','No benefits until after your next short or extended rest'))),
         el('p',{class:'muted small',text: mode==='destroyed' ? 'Destroyed: its constant benefits are off until it comes back after a short or extended rest (the rest buttons bring it back).' : mode==='active' ? 'Active: constant and active benefits apply. Switching modes is a minor action.' : 'Passive: constant benefits apply. Switching to active is a minor action.'}),

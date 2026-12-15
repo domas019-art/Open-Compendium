@@ -1521,6 +1521,10 @@ $('#picker').addEventListener('close',()=>closePop());
   let picSig=null;
   const portraitSig=async()=>{ try{ return JSON.stringify(await (await fetch('/_list/portraits')).json()); }catch(e){ return null; } };
   portraitSig().then(s=>{ picSig=s; });
+  // the zoom (Ctrl + / Ctrl −): shown in the header when it isn't 100%, a click resets it
+  const zoomShow=f=>{ const z=$('#zoomBtn'); if(!z) return; const p=Math.round((+f||1)*100); z.hidden=p===100; z.textContent='Zoom '+p+'% ✕'; };
+  addEventListener('wheel',ev=>{ if(ev.ctrlKey) ev.preventDefault(); },{passive:false});   // no zooming with the mouse wheel
+  if(OC.onZoom){ OC.onZoom(zoomShow); OC.getZoom().then(zoomShow); $('#zoomBtn').onclick=()=>OC.resetZoom(); }
   OC.onFolderChanged(async which=>{
     if(which==='Libraries') return libraryChangedBar();
     const s=await portraitSig(); if(s===picSig) return; picSig=s;
@@ -1528,7 +1532,7 @@ $('#picker').addEventListener('close',()=>closePop());
     if(Builder.section==='manage'){ const r=$('#bChoices'), y=r.scrollTop; Builder.render(); r.scrollTop=y; }
   });
   // save anything not yet saved when the window closes, or before the page reloads
-  OC.onFlush(async()=>{ if(Builder.dirty) await Builder.persist(); });
+  OC.onFlush(async()=>{ if(Builder.dirty) await Builder.persist(); if(Camp.saving) await Camp.persist(); });
   addEventListener('beforeunload',()=>{ if(Builder.dirty) Builder.persist(); });
 })();
 

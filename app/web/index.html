@@ -14,9 +14,11 @@ try{ document.documentElement.dataset.theme=localStorage.getItem('open-compendiu
   <nav id="tabs" style="display:none">
     <button type="button" data-tab="builder" class="on">Character Builder</button>
     <button type="button" data-tab="comp">Compendium</button>
+    <button type="button" data-tab="dm">Campaign <span class="betatag" title="Still being built: things may change">Beta</span></button>
     <button type="button" data-tab="brew">Homebrew</button>
   </nav>
   <span style="flex:1"></span>
+  <button class="btn" id="zoomBtn" type="button" hidden title="The page is zoomed (Ctrl + and Ctrl − change it). Click to go back to 100%"></button>
   <button class="btn" id="booksBtn" type="button" style="display:none">Books</button>
   <button class="btn" id="unitsBtn" type="button"></button>
   <button class="btn" id="themeBtn" type="button" title="Switch between light and dark"></button>
@@ -37,7 +39,7 @@ try{ document.documentElement.dataset.theme=localStorage.getItem('open-compendiu
       <button class="btn" id="bmBtn" type="button" title="Your bookmarks. Right-click an entry in any list to bookmark it.">★ Bookmarks</button>
       <div class="togglerow">
         <label title="Also look inside the full text of every entry, not just the columns shown in the list"><input type="checkbox" id="full"> search inside entries too</label>
-        <label id="mathLbl" title="Show older monsters with the newer monster math (Monster Manual 3 damage; Monster Manual 2 elites and solos). The rules are in the core library. The entries themselves are not changed."><input type="checkbox" id="newMath"> newer monster math</label>
+        <label id="mathLbl" title="Show older monsters, traps and hazards with the newer math (Monster Manual 3 damage; Monster Manual 2 elites and solos; the 2012 rules updates). The rules are in the core library. The entries themselves are not changed. The campaign's encounters follow it too."><input type="checkbox" id="newMath"> newer math</label>
       </div>
       <span id="filters" style="display:contents"></span>
     </div>
@@ -58,6 +60,8 @@ try{ document.documentElement.dataset.theme=localStorage.getItem('open-compendiu
 </main>
 
 <main id="workshop" style="display:none"></main>
+
+<main id="dm" style="display:none"></main>
 
 <dialog id="picker">
   <div class="pkhead">
@@ -98,6 +102,11 @@ try{ document.documentElement.dataset.theme=localStorage.getItem('open-compendiu
 <script src="portraits.js"></script>
 <script src="manage.js"></script>
 <script src="charsheet.js"></script>
+<script src="play.js"></script>
+<script src="campaign.js"></script>
+<script src="combat.js"></script>
+<script src="challenge.js"></script>
+<script src="adventure.js"></script>
 <script src="homebrew.js"></script>
 <script src="importer.js"></script>
 <script src="units.js"></script>

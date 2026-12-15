@@ -224,7 +224,8 @@ function applyCore(list){
     oldCols:['Low','Medium','High','Limited Low','Limited Medium','Limited High'].map(k=>strs(sp2(mo,k))),
     brute:+sp2(mm,'Brute')||1, limited:+sp2(mm,'Limited')||1, minion:+sp2(mm,'Minion')||0.5, effectFloor:+sp2(mm,'Effect Floor')||1,
     baseAC:Object.fromEntries(strs(sp2(mm,'Base AC')).map(x=>{ const m=/^(.*?)\s+(-?\d+)$/.exec(x); return m?[m[1],+m[2]]:[x,14]; })), baseNAD:+sp2(mm,'Base Other Defenses')||12,
-    eliteDefense:+sp2(mm,'Elite Defenses')||0, soloHp:[+sp2(mm,'Solo Hit Points Base')||0, +sp2(mm,'Solo Hit Points Per Level')||0, +sp2(mm,'Solo Hit Points Multiplier')||0, +sp2(mm,'Solo Hit Points Old Multiplier')||0], preMM2:strs(sp2(mm,'Pre-MM2 Books'))
+    eliteDefense:+sp2(mm,'Elite Defenses')||0, soloHp:[+sp2(mm,'Solo Hit Points Base')||0, +sp2(mm,'Solo Hit Points Per Level')||0, +sp2(mm,'Solo Hit Points Multiplier')||0, +sp2(mm,'Solo Hit Points Old Multiplier')||0], preMM2:strs(sp2(mm,'Pre-MM2 Books')), preMM3:strs(sp2(mm,'Pre-MM3 Books')), challengeFailures:+sp2(mm,'Skill Challenge Failures')||0, dc:(()=>{ const n=k=>String(sp2(mm,k)||'').split(',').map(x=>+x.trim()).filter(x=>x>0);
+      return {bands:n('DC Old Bands'), y2008:[n('DC 2008 Easy'),n('DC 2008 Moderate'),n('DC 2008 Hard')], y2009:[n('DC 2009 Easy'),n('DC 2009 Moderate'),n('DC 2009 Hard')], now:[n('DC Easy'),n('DC Moderate'),n('DC Hard')]}; })()
   } : null;
   if(typeof MonsterMath!=='undefined') MonsterMath.reset();
   const ml=typeof document!=='undefined' && document.getElementById('mathLbl'); if(ml) ml.hidden=!MONSTER_MATH;   // no switch without the rules
@@ -734,7 +735,9 @@ function itemSlots(it){
   if(base && base.type==='Weapon') return /two/i.test(sp(base,'Hands Required')+sp(base,'Item Slot')) ? ['main'] : ['main','off'];
   if(implTwoHanded(base)) return ['main'];
   const slot=sp(e,'Item Slot').toLowerCase(), mt=sp(magic,'Magic Item Type');
-  if(/ki focus/.test(slot) || /^(Holy Symbol|Ki Focus)$/.test(mt) || /holy symbol|ki focus/i.test(e.name) && e.type!=='Magic Item') return ['symbol1','symbol2'];
+  // a holy symbol or ki focus, magic or not; a superior one too (an astral symbol: its group says it)
+  if(/ki focus/.test(slot) || /^(Holy Symbol|Ki Focus)$/.test(mt) || /holy symbol|ki focus/i.test(e.name) && e.type!=='Magic Item'
+     || base?.type==='Superior Implement' && /^(holy symbol|ki focus)$/i.test(sp(base,'Group'))) return ['symbol1','symbol2'];
   if(/primordial shard/.test(slot)) return ['symbol1','symbol2'];
   if(/off-hand/.test(slot) || IMPLEMENT_TYPES.test(mt) || e.type==='Superior Implement') return ['main','off'];
   if(/^neck/.test(slot)) return ['neck']; if(/^head and neck/.test(slot)) return ['head','neck']; if(/^head/.test(slot)) return ['head'];

@@ -80,6 +80,18 @@
     <specific name="Solo Hit Points Per Level">8</specific>
     <specific name="Solo Hit Points Multiplier">4</specific>
     <specific name="Solo Hit Points Old Multiplier">5</specific>
+    <specific name="Skill Challenge Failures">3</specific>
+    <specific name="DC Old Bands">1, 4, 7, 10, 13, 16, 19, 22, 25, 28</specific>
+    <specific name="DC 2008 Easy">15, 18, 20, 22, 23, 25, 27, 28, 29, 30</specific>
+    <specific name="DC 2008 Moderate">20, 22, 24, 26, 27, 29, 31, 32, 33, 34</specific>
+    <specific name="DC 2008 Hard">25, 26, 28, 30, 31, 33, 35, 36, 37, 38</specific>
+    <specific name="DC 2009 Easy">5, 7, 8, 10, 11, 13, 14, 16, 17, 19</specific>
+    <specific name="DC 2009 Moderate">10, 12, 14, 16, 18, 20, 22, 24, 26, 28</specific>
+    <specific name="DC 2009 Hard">15, 17, 19, 21, 23, 25, 27, 29, 31, 33</specific>
+    <specific name="DC Easy">8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 19, 20, 20, 21, 21, 22, 22, 23, 23, 24</specific>
+    <specific name="DC Moderate">12, 13, 13, 14, 15, 15, 16, 16, 17, 18, 19, 20, 20, 21, 22, 22, 23, 23, 24, 25, 26, 27, 27, 28, 29, 29, 30, 30, 31, 32</specific>
+    <specific name="DC Hard">19, 20, 21, 21, 22, 23, 23, 24, 25, 26, 27, 28, 29, 29, 30, 31, 31, 32, 33, 34, 35, 36, 37, 37, 38, 39, 39, 40, 41, 42</specific>
+    <specific name="Pre-MM3 Books">MM, MM2, DMG, DMG2, PHB, PHB2, PHB3, H1, H2, H3, P1, P2, P3, E1, E2, E3, FR1, FRCG, FRPG, MotP, AV, AV2, Draco: Chromatic, Draco: Metallic, Open Grave, TPB, TPA, Underdark, ECS, EPG, DD, DunAnnual, DraAnnual, Revenge of the Giants, Seekers of the Ashen Crown, HS1, HS2, Into the Shadowhaunt, Treasure of Talon Pass, Dun155, Dun156, Dun157, Dun158, Dun159, Dun160, Dun161, Dun162, Dun163, Dun164, Dun165, Dun166, Dun167, Dun168, Dun169, Dun170, Dun171, Dun172, Dun173, Dun174, Dun175, Dun176, Dun177, Dun178, Dra364, Dra365, Dra366, Dra367, Dra368, Dra369, Dra370, Dra371, Dra372, Dra373, Dra374, Dra375, Dra376, Dra377, Dra378, Dra379, Dra380, Dra381, Dra382, Dra383, Dra384, Dra385, Dra386, Dra387, DDN 2008, DDN 2009</specific>
     <specific name="Pre-MM2 Books">MM, DMG, H1, H2, H3, P1, P2, FRCG, FRPG, AV, MotP, Draco: Chromatic, Open Grave, PHB2, DD, Into the Shadowhaunt, Treasure of Talon Pass, Dun155, Dun156, Dun157, Dun158, Dun159, Dun160, Dun161, Dun162, Dun163, Dun164, Dun165, Dra364, Dra365, Dra366, Dra367, Dra368, Dra369, Dra370, Dra371, Dra372, Dra373, Dra374, DDN 2008-06, DDN 2008-07, DDN 2008-08, DDN 2008-09, DDN 2008-10, DDN 2008-11, DDN 2008-12, DDN 2009-01, DDN 2009-02, DDN 2009-03, DDN 2009-04</specific>
     Brutes and encounter or recharge attacks deal more (x1.25); minions deal half of one-target damage. An older attack that dealt less than its kind (usually for an effect) keeps that cut, at most Effect Floor. Elites and solos from books before Monster Manual 2 (May 2009) lose the old +2 on the defenses that have it (2 or more above the Dungeon Master's Guide value for their role: AC level + Base AC, other defenses level + Base Other Defenses), and every solo built with the old x5 hit points (Solo Hit Points Old Multiplier times Base + Per Level x level + Constitution score, or more) gets the newer x4 (Solo Hit Points Multiplier), the standard the 2012 rules update uses when it corrects older solos.
   </RulesElement>
