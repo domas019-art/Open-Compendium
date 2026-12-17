@@ -1,6 +1,6 @@
 "use strict";
 const $ = s => document.querySelector(s);
-const APP_VERSION = '1.45.64';
+const APP_VERSION = '1.45.84';
 // Wizards of the Coast's Fan Content Policy asks fan projects to show this notice
 const FAN_NOTICE = 'Open Compendium is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.';
 let lib = {};      // raw data per category: {cols, rows, index, data, hay}
@@ -446,15 +446,31 @@ function renderBookmarks(){
   $('#tbody').replaceChildren(frag);
 }
 
+// the text of a library category's entries, for "search inside entries too" (made once, kept until the libraries change)
+function libLow(k){
+  const key='lib:'+k; if(S.lowCache[key]) return S.lowCache[key];
+  const c=lib[k], o={}; if(!c) return o;
+  // the entry's text without its "Published in" line (books are not searched)
+  for(const id of new Set([...Object.keys(c.index||{}),...Object.keys(c.data||{})])){ const h=c.data[id];
+    o[id]=searchNorm(h ? h.replace(/<p class=publishedIn>[\s\S]*?<\/p>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&[a-z]+;/g,' ') : String(c.index[id]||'').replace(/Published in[\s\S]*$/,'')); }
+  return S.lowCache[key]=o;
+}
+// the same for what a list shows: a category, Everything ("cat:id"), or a view made from other categories (Mounts,
+// Terrain, the traps without terrain), whose rows point at their library entries
 function lowIndex(cat){
   if(S.lowCache[cat]) return S.lowCache[cat];
   const o={};
-  if(cat===ALL){ for(const k of Object.keys(lib)){ const l=lowIndex(k); for(const id in l) o[k+':'+id]=l[id]; } }
-  else if(views[cat]?.ref){ for(const [uid,[k,id]] of Object.entries(views[cat].ref)){ const l=lowIndex(k)[id]; if(l) o[uid]=l; } }
-  // the entry's text without its "Published in" line (books are not searched)
-  else { const c=lib[cat]; for(const k of new Set([...Object.keys(c.index),...Object.keys(c.data)])){ const h=c.data[k];
-    o[k]=searchNorm(h ? h.replace(/<p class=publishedIn>[\s\S]*?<\/p>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&[a-z]+;/g,' ') : String(c.index[k]||'').replace(/Published in[\s\S]*$/,'')); } }
+  if(cat===ALL){ for(const k of Object.keys(lib)){ const l=libLow(k); for(const id in l) o[k+':'+id]=l[id]; } }
+  else if(views[cat]?.ref && Object.keys(views[cat].ref).length){ for(const [uid,[k,id]] of Object.entries(views[cat].ref)){ const l=libLow(k)[id]; if(l) o[uid]=l; } }
+  else return S.lowCache[cat]=libLow(cat);
   return S.lowCache[cat]=o;
+}
+// made ahead in quiet moments after the libraries are read, so ticking "search inside entries too" answers at once
+function warmLow(){
+  const ks=Object.keys(lib); let i=0;
+  const step=()=>{ const t=performance.now(); while(i<ks.length && performance.now()-t<30) libLow(ks[i++]);
+    if(i<ks.length) setTimeout(step,15); else { lowIndex(ALL); } };
+  setTimeout(step,1500);
 }
 
 // a column is "number-first" when most of its values start with a digit (Level, Cost, ...)
@@ -495,12 +511,28 @@ function sortSpec(c){
 
 function activeCount(c){ const sc=srcCol(c); if(sc<0 || !hid().size) return c.rows.length; let n=0; for(const r of c.rows) if(bookOk(r[sc])) n++; return n; }
 
+// a list's rows in the chosen order, sorted once and kept (filtering keeps the order); a collator compares fast
+const COLLATE=new Intl.Collator(undefined,{numeric:true});
+function sortedRows(cat){
+  const c=V(cat), mt=meta(cat), {ci,dir}=sortSpec(c), ni=nameCol(c), num=mt[ci].numeric, key=cat+'|'+ci+'|'+dir;
+  const had=(S.sorted ||= {})[key]; if(had && had.rows===c.rows) return had.list;
+  const nums=num ? new Map(c.rows.map(r=>[r,startNum(r[ci])])) : null;
+  const list=c.rows.slice().sort((a,b)=>{
+    let d=0;
+    if(num){ const x=nums.get(a), y=nums.get(b);
+      if(x===null||y===null){ if(x!==y) return x===null?1:-1; } else d=x-y; }      // blanks always last
+    else d=COLLATE.compare(String(a[ci]),String(b[ci]));
+    return d*dir || COLLATE.compare(String(a[ni]),String(b[ni]));
+  });
+  S.sorted[key]={rows:c.rows, list}; return list;
+}
+
 function visibleRows(){
   const c=V(S.cat), mt=meta(S.cat), sc=srcCol(c);
   const qs=searchWords(S.q);
   const low=S.full ? lowIndex(S.cat) : null;
   const fs=Object.entries(S.filters).filter(([,v])=>v!=='' && v!=null);
-  const rows=c.rows.filter(r=>{
+  const rows=sortedRows(S.cat).filter(r=>{
     if(sc>=0 && !bookOk(r[sc])) return false;
     for(const [i,v] of fs){
       if(typeof v==='object'){ const n=startNum(r[i]); if(n===null) return false; if(v.min!=null && n<v.min) return false; if(v.max!=null && n>v.max) return false; }
@@ -512,14 +544,6 @@ function visibleRows(){
       if(!wordsIn(qs,hay)) return false;
     }
     return true;
-  });
-  const {ci,dir}=sortSpec(c), ni=nameCol(c), num=mt[ci].numeric;
-  rows.sort((a,b)=>{
-    let d=0;
-    if(num){ const x=startNum(a[ci]), y=startNum(b[ci]);
-      if(x===null||y===null){ if(x!==y) return x===null?1:-1; } else d=x-y; }      // blanks always last
-    else d=String(a[ci]).localeCompare(String(b[ci]),undefined,{numeric:true});
-    return d*dir || String(a[ni]).localeCompare(String(b[ni]),undefined,{numeric:true});
   });
   return rows;
 }
@@ -581,7 +605,7 @@ function booksChanged(){ updateBooksBtn(); saveSettings(); if(S.tab==='dm'){ if(
 
 /* ---------- screen building ---------- */
 function start(){
-  prepare(); buildBooks(); S.meta={}; S.terms=null;
+  prepare(); buildBooks(); S.meta={}; S.terms=null; S.sorted=null; warmLow();
   $('#welcome').style.display='none';
   $('#tabs').style.display='';
   const hasComp=Object.keys(lib).length>0;
@@ -829,6 +853,8 @@ const GAP='<span class="gap"></span>';
 const ACTION_GROUPS=['Traits','Standard Actions','Move Actions','Minor Actions','Free Actions','Triggered Actions'];
 function unifyMonster(box){
   const h1=box.querySelector('h1.monster'); if(!h1) return;
+  // the heading as the books print it: name and type on the left, level and role with the XP under it on the right
+  { const lv=h1.querySelector('.level'), xp=lv?.querySelector('.xp'); if(xp){ xp.textContent=xp.textContent.trim(); lv.after(xp); } }
   const tbl=box.querySelector('table.bodytable');
   const tidy=s=>s.replace(/(?:\s|&nbsp;){3,}/g,GAP);
   if(tbl){
@@ -1011,7 +1037,7 @@ function showEntry(id){
 }
 
 /* ---------- wiring ---------- */
-$('#q').oninput=e=>{ S.q=e.target.value; S.limit=300; renderList(); };
+$('#q').oninput=e=>{ S.q=e.target.value; S.limit=300; clearTimeout(S.qTimer); S.qTimer=setTimeout(renderList, S.q.trim() ? 120 : 0); };
 $('#bmBtn').onclick=()=>selectCat(BMARKS);
 updateBmBtn();
 $('#full').onchange=e=>{ S.full=e.target.checked; renderList(); };

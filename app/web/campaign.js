@@ -12,9 +12,9 @@
    The other parts come in later steps; their places are shown already.
    ===================================================================== */
 
-const CAMP_SECTIONS=[['party','Party'],['adventure','Adventure'],['encounters','Encounters'],
-  ['encyclopedia','Encyclopedia'],['npcs','NPCs'],['monsters','Custom Monsters'],['treasure','Treasure'],['maps','Maps'],['notes','Notes'],['logs','Logs']];
-const CAMP_READY=new Set(['party','adventure','encounters']);
+const CAMP_SECTIONS=[['adventure','Adventure'],['encounters','Encounters'],
+  ['encyclopedia','Encyclopedia'],['npcs','NPCs'],['monsters','Custom Monsters'],['party','Party'],['treasure','Treasure'],['maps','Maps'],['notes','Notes'],['logs','Logs']];
+const CAMP_READY=new Set(['party','adventure','encounters','monsters']);
 
 /* ---------- the campaign card: what the campaign needs from a character ---------- */
 // the conditions a power's text puts on its target, with how long they last
@@ -60,7 +60,7 @@ const COND_KEYS=k=>/^(Hit|Miss|Effect|Secondary Hit|Secondary Miss|Tertiary Hit|
 const condKey=c=>[c.name,c.dur].join('|').toLowerCase();
 
 const Camp={
-  camps:null, cur:null, section:'party', sel:null, saving:null,
+  camps:null, cur:null, section:'adventure', sel:null, saving:null,
 
   /* ---------- the card ---------- */
   makeCard(c){
@@ -138,7 +138,7 @@ const Camp={
     const rest=JSON.stringify({...c, entries:null});
     for(const id of Object.keys(c.entries)) if(c.entries[id].auto && !rest.includes('"'+id+'"')) delete c.entries[id];
   },
-  pick(id){ this.cur=id; this.sel=null; this.section='party'; this.render(); },
+  pick(id){ this.cur=id; this.sel=null; this.section='adventure'; this.render(); },
   newCampaign(){
     const id=Play.id(), n=Object.keys(this.camps).length+1;
     this.camps[id]={kind:'campaign', v:1, id, name:n>1?'New campaign '+n:'New campaign', created:Date.now(), updated:Date.now(), party:[], xpLog:[]};
@@ -208,12 +208,14 @@ const Camp={
     const ch=Builder.chars?.[h.charId]; if(!ch) return;
     this.addCard(this.makeCard(ch)); this.changed();
   },
+  // the heroes taking part: a hero marked away (missing a session) is left out of encounters, fights and XP
+  active(c){ return (c||this.camp()).party.filter(h=>!h.away); },
   // split: among the heroes, and allies who take a full share each (Dungeon Master's Guide 2, companion characters)
   awardXP(amount, split, allies=0){
-    const c=this.camp(), n=c.party.length; amount=Math.max(0,Math.floor(+amount||0)); if(!amount || !n) return;
+    const c=this.camp(), who=this.active(c), n=who.length; amount=Math.max(0,Math.floor(+amount||0)); if(!amount || !n) return;
     const each=split ? Math.floor(amount/(n+allies)) : amount;
-    for(const h of c.party) h.xp=(h.xp||0)+each;
-    c.xpLog.push({id:Play.id(), at:Date.now(), amount, each, heroes:c.party.map(h=>h.id)});
+    for(const h of who) h.xp=(h.xp||0)+each;
+    c.xpLog.push({id:Play.id(), at:Date.now(), amount, each, heroes:who.map(h=>h.id)});
     this.changed();
   },
 
@@ -223,6 +225,7 @@ const Camp={
   render(){
     const root=$('#dm'); if(!root || !this.camps) return;
     const c=this.camp();
+    if(c) this.encDropBlank(c);
     if(!c){ root.replaceChildren(this.listPage()); return; }
     const bar=el('div',{class:'dmbar'},
       el('button',{type:'button',class:'btn small',text:'← Campaigns',onclick:()=>{ this.cur=null; this.sel=null; this.render(); }}),
@@ -231,8 +234,8 @@ const Camp={
         return el('label',{class:'small dmmath',title:'The same switch as in the compendium. What you add to an encounter is copied into the campaign with the math chosen here; switching later does not change it.'}, b, ' Newer math'); })());
     // the parts of a campaign; the ones still to come are shown greyed
     const nav=el('nav',{class:'dmnav'}, ...CAMP_SECTIONS.map(([k,l])=>el('button',{type:'button',class:(this.section===k?'on':'')+(CAMP_READY.has(k)?'':' later'),
-      disabled:!CAMP_READY.has(k), title:CAMP_READY.has(k)?'':'Coming later', onclick:()=>{ this.section=k; this.render(); }}, el('span',{text:l}), k==='party' ? el('small',{text:String(c.party.length)}) : k==='adventure' ? el('small',{text:String(this.advCards(c).length||'')}) : k==='encounters' ? el('small',{text:String((c.encounters||[]).length)}) : null)));
-    const page=this.section==='party' ? this.partyPage(c) : this.section==='adventure' ? this.adventurePage(c) : this.section==='encounters' ? this.encountersPage(c) : el('div');
+      disabled:!CAMP_READY.has(k), title:CAMP_READY.has(k)?'':'Coming later', onclick:()=>{ this.section=k; this.encBack=null; this.encPick=null; if(k==='monsters' && this.monDraft) this.monDraft.back=null; this.render(); }}, el('span',{text:l}), k==='party' ? el('small',{text:String(c.party.length)}) : k==='adventure' ? el('small',{text:String(this.advScenes(c).length||'')}) : k==='encounters' ? el('small',{text:String((c.encounters||[]).length)}) : k==='monsters' ? el('small',{text:String(this.monList(c).length||'')}) : null)));
+    const page=this.section==='party' ? this.partyPage(c) : this.section==='adventure' ? this.adventurePage(c) : this.section==='encounters' ? this.encountersPage(c) : this.section==='monsters' ? this.monstersPage(c) : el('div');
     const h=this.sel && this.hero(this.sel);
     const showHero=h && this.section==='party';
     // keep the places: the pick list's scroll, the page's scroll, the search box being typed in
@@ -283,16 +286,16 @@ const Camp={
     const fileIn=el('input',{type:'file',accept:'.json',multiple:true,hidden:true,onchange:()=>{ this.importCards(fileIn.files); fileIn.value=''; }});
     const amt=el('input',{type:'number',min:0,class:'dmxpin',placeholder:'XP','aria-label':'Experience points'});
     const how=el('select',{'aria-label':'How to award'}, el('option',{value:'each',text:'to each hero'}), el('option',{value:'split',text:'split among the party'}));
-    const lv=c.party.length ? Math.round(c.party.reduce((a,h)=>a+(h.card?.level||1),0)/c.party.length) : 0;
+    const P=this.active(c), away=c.party.length-P.length, lv=P.length ? Math.round(P.reduce((a,h)=>a+(h.card?.level||1),0)/P.length) : 0;
     const tools=el('div',{class:'dmtools'},
       el('button',{type:'button',class:'btn',text:'+ Add from my characters',onclick:()=>this.addFromCharacters()}),
       el('button',{type:'button',class:'btn',text:'Import campaign card…',title:'A card file a player made with the "Campaign card" button on their character sheet',onclick:()=>fileIn.click()}), fileIn,
       el('button',{type:'button',class:'btn',text:'+ New hero',title:'Make a hero card by hand, typing in the numbers',onclick:()=>this.newHero()}),
       el('span',{class:'grow'}),
-      c.party.length ? el('span',{class:'dmxp'}, el('span',{class:'muted small',text:'Award'}), amt, how,
+      P.length ? el('span',{class:'dmxp'}, el('span',{class:'muted small',text:'Award'}), amt, how,
         el('button',{type:'button',class:'btn small',text:'Award XP',onclick:()=>this.awardXP(amt.value,how.value==='split')})) : null);
     const head=el('div',{class:'dmhead'}, el('h2',{text:'Party'}),
-      c.party.length ? el('span',{class:'muted',text:`${c.party.length} hero${c.party.length===1?'':'es'} · party level ${lv}`}) : null);
+      c.party.length ? el('span',{class:'muted',text:`${P.length} hero${P.length===1?'':'es'}${away?` · ${away} away`:''}${P.length?` · party level ${lv}`:''}`}) : null);
     if(!c.party.length) return el('div',{}, head, tools, el('p',{class:'muted',text:'No heroes yet. Add characters from this computer, or import the campaign cards your players send you.'}));
     return el('div',{}, head, tools, el('div',{class:'dmgrid'}, ...c.party.map(h=>this.heroCard(h))));
   },
@@ -300,14 +303,17 @@ const Camp={
     const k=h.card||{}, lvlNow=levelForXp(h.xp||0);
     const pic=k.portrait ? el('img',{class:'dmpic',src:Portraits.path(k.portrait),alt:'',onerror:e=>e.target.replaceWith(el('div',{class:'dmpic none',text:(k.name||'?')[0]}))}) : el('div',{class:'dmpic none',text:(k.name||'?')[0]});
     const n=(l,v)=>el('div',{class:'dmstat'}, el('span',{text:l}), el('b',{text:v}));
-    return el('button',{type:'button',class:'dmhero'+(this.sel===h.id?' on':''),onclick:()=>{ this.sel=this.sel===h.id?null:h.id; this.render(); }},
+    const away=el('label',{class:'dmaway small',title:'Away: left out of encounters\' difficulty, fights and XP until ticked again',onclick:ev=>ev.stopPropagation()},
+      el('input',{type:'checkbox',checked:!!h.away,onchange:ev=>{ if(ev.target.checked) h.away=true; else delete h.away; this.changed(); }}), ' Away');
+    return el('div',{role:'button',tabindex:0,class:'dmhero'+(this.sel===h.id?' on':'')+(h.away?' away':''),onclick:()=>{ this.sel=this.sel===h.id?null:h.id; this.render(); },
+      onkeydown:ev=>{ if(ev.key==='Enter' && ev.target===ev.currentTarget){ this.sel=this.sel===h.id?null:h.id; this.render(); } }},
       el('div',{class:'dmherotop'}, pic, el('div',{class:'dmheroname'}, el('b',{text:k.name}),
         el('span',{class:'muted small',text:[h.player, `Level ${k.level} ${k.race||''} ${k.cls||''}`.replace(/\s+/g,' ').trim()].filter(Boolean).join(' · ')}),
         el('span',{class:'muted small',text:k.role||''}))),
       el('div',{class:'dmstats'}, n('HP',k.hp), n('Init',fmt(k.init||0)), n('Insight',k.insight), n('Percep.',k.perception),
         n('AC',k.defs?.AC), n('Fort',k.defs?.Fort), n('Ref',k.defs?.Ref), n('Will',k.defs?.Will)),
       el('div',{class:'dmherofoot'}, el('span',{class:'small',text:(h.xp||0).toLocaleString()+' XP'}), lvlNow>(k.level||1) ? el('span',{class:'dmlevelup',text:'ready for level '+lvlNow}) : null,
-        el('span',{class:'grow'}), el('span',{class:'muted small',text:h.conds.length+' condition'+(h.conds.length===1?'':'s')})));
+        el('span',{class:'grow'}), el('span',{class:'muted small',text:h.conds.length+' condition'+(h.conds.length===1?'':'s')}), away));
   },
   // the classes or races the builder knows (the books and homebrew packs that are on), by name
   namesOf(type){
@@ -322,7 +328,7 @@ const Camp={
     return parts.length>1 ? [...new Set(parts.map(one).filter(Boolean))].join(' / ') : '';
   },
   manualFields(h){
-    const k=h.card, box=el('div',{class:'dmmanual'});
+    const k=h.card, box=el('div',{class:'dmmanual'}); k.defs ||= {};
     // a list to pick from (typing narrows it: "pal" leaves Paladin); list: the datalist's id
     const f=(label,get,set,type='number',list)=>{ const i=el('input',{type,value:get()??'','aria-label':label,list:list||null,autocomplete:'off',onchange:()=>{ set(type==='number'?(+i.value||0):i.value.trim()); this.changed(); }});
       return el('label',{class:'dmmf'}, el('span',{text:label}), i); };
@@ -334,7 +340,8 @@ const Camp={
       f('Level',()=>k.level,v=>k.level=Math.max(1,Math.min(30,v))), f('Max HP',()=>k.hp,v=>k.hp=v), f('Initiative',()=>k.init,v=>k.init=v),
       f('Passive Insight',()=>k.insight,v=>k.insight=v), f('Passive Perception',()=>k.perception,v=>k.perception=v),
       f('AC',()=>k.defs.AC,v=>k.defs.AC=v), f('Fortitude',()=>k.defs.Fort,v=>k.defs.Fort=v), f('Reflex',()=>k.defs.Ref,v=>k.defs.Ref=v), f('Will',()=>k.defs.Will,v=>k.defs.Will=v));
-    return el('div',{}, el('p',{class:'muted small',text:'Made by hand: type in the numbers.'}), box);
+    return el('div',{}, el('p',{class:'muted small',text:h.manual ? 'Made by hand: type in the numbers.' :
+      `From the character's card (made ${new Date(k.made||Date.now()).toLocaleDateString()}). Change any number by hand; updating from the character or a newer card replaces them.`}), box);
   },
   heroPanel(h){
     const k=h.card||{}, local=Builder.chars?.[h.charId];
@@ -359,7 +366,7 @@ const Camp={
     const off=h.condsOff.length ? el('button',{type:'button',class:'linkbtn small',text:`Bring back ${h.condsOff.length} removed`,title:'Conditions from the powers you removed',onclick:()=>{ h.condsOff=[]; if(k.charId) this.addCard(k); this.changed(); }}) : null;
     return el('aside',{class:'dmpanel'},
       el('div',{class:'dmpanelhead'}, el('h3',{text:k.name}), el('span',{class:'grow'}), el('button',{type:'button',class:'logdel',text:'×','aria-label':'Close',onclick:()=>{ this.sel=null; this.render(); }})),
-      h.manual ? this.manualFields(h) : el('p',{class:'muted small',text:`Level ${k.level} ${k.race} ${k.cls}${k.role?' · '+k.role:''}. Card made ${new Date(k.made||Date.now()).toLocaleDateString()}.`}),
+      this.manualFields(h),
       el('label',{class:'dmfield'}, el('span',{text:'Player'}), player),
       el('label',{class:'dmfield'}, el('span',{text:'Experience'}), xp),
       el('div',{class:'brow wrap'},
@@ -414,7 +421,7 @@ Object.assign(Camp,{
     return t.adj ? this.xpFor(t.level+t.adj, t.group) : (t.xp || this.xpFor(t.level, t.group)); },
   // the party the encounter is built for: its own numbers, or the campaign's party
   encParty(e){
-    const c=this.camp(), n=c.party.length, lv=n ? Math.round(c.party.reduce((a,h)=>a+(h.card?.level||1),0)/n) : 1;
+    const c=this.camp(), P=this.active(c), n=P.length, lv=n ? Math.round(P.reduce((a,h)=>a+(h.card?.level||1),0)/n) : 1;
     return {size:e.party?.size || n || 5, level:e.party?.level || lv, own:!!(e.party?.size || e.party?.level)};
   },
   // total XP, the encounter's level and how hard it is for the party
@@ -431,6 +438,12 @@ Object.assign(Camp,{
       ranges:{Easy:level>1?range(level-2,level-1):null, Standard:range(level,level+1), Hard:range(level+2,level+4)}};
   },
 
+  // back from an encounter: to the Adventure if it was opened from a scene, else to the list
+  encBackBtn(title){
+    const adv=this.encBack==='adventure';
+    return el('button',{type:'button',class:'btn small',text:adv?'← Adventure':'← Encounters',title:title||'',
+      onclick:()=>{ this.enc=null; if(adv){ this.section='adventure'; this.encBack=null; } this.render(); }});
+  },
   /* ---------- the list ---------- */
   encountersPage(c){
     c.encounters ||= []; this.scMigrate(c);
@@ -438,6 +451,9 @@ Object.assign(Camp,{
     if(!this.tables()) return el('div',{}, el('h2',{text:'Encounters'}), el('p',{class:'muted',text:'The compendium library has no "Experience Points Reward" table, which encounters need for their XP. Check that the Compendium library files are in the Libraries folder.'}));
     const e=this.enc && c.encounters.find(x=>x.id===this.enc);
     if(e) return this.encEditor(c,e);
+    const picking=this.encPick && this.advScene(c,this.encPick);      // choosing an encounter for a scene of the Adventure
+    if(this.encPick && !picking) this.encPick=null;
+    const choose=e=>{ picking.enc=e.id; this.encPick=null; this.section='adventure'; this.advSel=picking.id; this.changed(); };
     const card=e=>{
       const st=this.encStats(e), del=el('button',{type:'button',class:'btn small',text:'Delete',onclick:ev=>{ ev.stopPropagation();
         if(!del.dataset.sure){ del.dataset.sure='1'; del.textContent='Click again to delete'; del.classList.add('danger'); setTimeout(()=>{ if(del.isConnected){ delete del.dataset.sure; del.textContent='Delete'; del.classList.remove('danger'); } },4000); return; }
@@ -445,19 +461,97 @@ Object.assign(Camp,{
       const copy=el('button',{type:'button',class:'btn small',text:'Copy',onclick:ev=>{ ev.stopPropagation();
         const x=JSON.parse(JSON.stringify(e)); x.id=Play.id(); x.name=e.name+' (copy)'; for(const t of x.threats) t.id=Play.id(); c.encounters.splice(c.encounters.indexOf(e)+1,0,x); this.changed(); }});
       const who=e.threats.map(t=>(t.count>1?t.count+'× ':'')+(t.cat==='challenge'?(this.scFind(c,t.ref)?.name||t.name)+' (skill challenge)':t.name)).join(', ');
-      return el('div',{class:'dmcamp dmenc',role:'button',tabindex:0,onclick:()=>{ this.enc=e.id; this.render(); },onkeydown:ev=>{ if(ev.key==='Enter'){ this.enc=e.id; this.render(); } }},
+      const open=()=>{ if(picking) choose(e); else { this.enc=e.id; this.render(); } };
+      return el('div',{class:'dmcamp dmenc'+(picking?' picking':''),role:'button',tabindex:0,draggable:picking?null:'true','data-enc':e.id,
+          title:picking?'Put it in "'+picking.name+'"':'',onclick:open,onkeydown:ev=>{ if(ev.key==='Enter') open(); },
+          ondragstart:ev=>{ ev.dataTransfer.setData('text/x-enc',e.id); ev.dataTransfer.effectAllowed='move'; }},
         el('div',{}, el('b',{class:'dmcampn',text:e.name}),
           el('div',{class:'small'}, st.xp ? `Level ${st.level} · ${st.xp.toLocaleString()} XP` : 'No threats yet', st.diff ? el('span',{class:'dmdiff d'+st.diff.replace(/\s/g,''),text:st.diff}) : null),
           who ? el('div',{class:'muted small dmencwho',text:who}) : null,
-          ...this.advWhere(c,e.id).map(w=>el('div',{class:'small dmencwhere',text:'On the board: '+w}))),
+          ...this.advWhere(c,e.id).map(w=>el('div',{class:'small dmencwhere',text:'In the scene: '+w}))),
         e.run ? el('div',{class:'dmrunning',text:'In progress: round '+e.run.round}) : null,
-        el('div',{class:'brow'}, copy, del));
+        picking ? null : el('div',{class:'brow'}, copy, del));
     };
+    // folders: encounters sorted under title lines; dragging an encounter onto a folder moves it there
+    const q=(this.encQuery||'').trim().toLowerCase(), hit=e=>!q || e.name.toLowerCase().includes(q);
+    const folders=this.encFolders(c), shown=c.encounters.filter(hit);
+    const dropOn=(node,fid)=>{ node.ondragover=ev=>{ if([...ev.dataTransfer.types].some(t=>t==='text/x-enc'||t==='text/x-fold' && fid)){ ev.preventDefault(); node.classList.add('dmdropover'); } };   // (a folder can't go into the unsorted area)
+      node.ondragleave=()=>node.classList.remove('dmdropover');
+      node.ondrop=ev=>{ ev.preventDefault(); node.classList.remove('dmdropover');
+        const eid=ev.dataTransfer.getData('text/x-enc'), fo=ev.dataTransfer.getData('text/x-fold');
+        if(eid){ const e=c.encounters.find(x=>x.id===eid); if(e && (e.folder||null)!==(fid||null)){ if(fid) e.folder=fid; else delete e.folder; this.changed(); } }
+        else if(fo && fid && fo!==fid){ const a=c.encFolders.findIndex(f=>f.id===fo), f=c.encFolders.splice(a,1)[0]; c.encFolders.splice(c.encFolders.findIndex(x=>x.id===fid),0,f); this.changed(); } }; return node; };
+    const loose=shown.filter(e=>!e.folder || !folders.some(f=>f.id===e.folder));
+    const section=f=>{
+      const list=shown.filter(e=>e.folder===f.id), all=c.encounters.filter(e=>e.folder===f.id).length, open=q ? true : f.open!==false;
+      if(q && !list.length) return null;
+      const name=this.encFolderName(c,f), sc=this.advScene(c,f.scene);
+      const ren=el('button',{type:'button',class:'logdel',text:'✎',title:'Rename'+(sc?' (the scene "'+sc.name+'" is renamed with it)':''),onclick:ev=>{ ev.stopPropagation();
+        const inp=el('input',{type:'text',class:'dmfoldin',value:name,onclick:e2=>e2.stopPropagation(),
+          onkeydown:e2=>{ if(e2.key==='Enter') inp.blur(); if(e2.key==='Escape'){ inp.value=name; inp.blur(); } },
+          onblur:()=>{ const v=inp.value.trim(); if(v && v!==name) this.encFolderRename(c,f,v); else this.render(); }});
+        head.querySelector('.dmfoldname').replaceWith(inp); inp.focus(); inp.select(); }});
+      const del=el('button',{type:'button',class:'logdel',text:'×',title:'Delete the folder (its encounters move to the top, unsorted)',onclick:ev=>{ ev.stopPropagation();
+        c.encFolders=c.encFolders.filter(x=>x!==f); for(const e of c.encounters) if(e.folder===f.id) delete e.folder; this.changed(); }});
+      const head=el('div',{class:'dmfold'+(open?' open':''),draggable:picking?null:'true',title:'Click to open or close; drag to reorder; drop an encounter here to move it in',
+          onclick:()=>{ if(q) return; f.open=!open; this.changed(); },
+          ondragstart:ev=>{ ev.dataTransfer.setData('text/x-fold',f.id); ev.dataTransfer.effectAllowed='move'; }},
+        el('span',{class:'dmfoldarrow',text:open?'▾':'▸'}), el('b',{class:'dmfoldname',text:name}),
+        el('span',{class:'muted small',text:` ${all} encounter${all===1?'':'s'}`}), sc ? el('span',{class:'muted small',text:' · scene'}) : null,
+        el('span',{class:'grow'}), picking ? null : ren, picking ? null : del);
+      return dropOn(el('div',{class:'dmfoldsec'}, head, open ? (list.length ? el('div',{class:'dmcamps'}, ...list.map(card)) : el('div',{class:'muted small dmfoldempty',text:'Empty: drag encounters here'})) : null), f.id);
+    };
+    const search=el('input',{type:'search',class:'dmencsearch',placeholder:'Search by name',value:this.encQuery||'',
+      oninput:()=>{ this.encQuery=search.value; this.render(); setTimeout(()=>{ const s2=document.querySelector('.dmencsearch'); if(s2){ s2.focus(); s2.setSelectionRange(s2.value.length,s2.value.length); } },0); }});
     return el('div',{},
-      el('div',{class:'dmhead'}, el('h2',{text:'Encounters'}), el('span',{class:'grow'}),
-        el('button',{type:'button',class:'btn primary',text:'+ New encounter',onclick:()=>{ const x={id:Play.id(), kind:'combat', name:'New encounter', notes:'', extraXP:0, threats:[], created:Date.now()};
+      picking ? el('div',{class:'notice dmpickbar'}, el('span',{class:'grow',text:`Choosing an encounter for the scene "${picking.name}": click one.`}),
+        el('button',{type:'button',class:'btn small',text:'Cancel',onclick:()=>{ this.encPick=null; this.section='adventure'; this.advSel=picking.id; this.render(); }})) : null,
+      el('div',{class:'dmhead'}, el('h2',{text:'Encounters'}), search, el('span',{class:'grow'}),
+        picking ? null : el('button',{type:'button',class:'btn',text:'+ New folder',onclick:()=>{ this.encFolders(c).push({id:Play.id(), name:'New folder'}); this.changed(); }}),
+        picking ? null : el('button',{type:'button',class:'btn primary',text:'+ New encounter',onclick:()=>{ const x={id:Play.id(), kind:'combat', name:'New encounter', notes:'', extraXP:0, threats:[], created:Date.now(), fresh:'New encounter'};
           c.encounters.push(x); this.enc=x.id; this.changed(); }})),
-      c.encounters.length ? el('div',{class:'dmcamps'}, ...c.encounters.map(card)) : el('p',{class:'muted',text:'No encounters yet. An encounter is built from the compendium\'s monsters, traps, hazards and terrain, and from skill challenges. Its XP is weighed against your party.'}));
+      !c.encounters.length ? el('p',{class:'muted',text:'No encounters yet. An encounter is built from the compendium\'s monsters, traps, hazards and terrain, and from skill challenges.'}) :
+      q && !shown.length ? el('p',{class:'muted',text:'No encounter by that name.'}) :
+      el('div',{class:'dmfolds'},
+        (loose.length || folders.length && !q) ? dropOn(el('div',{class:'dmfoldsec dmloose'}, loose.length ? el('div',{class:'dmcamps'}, ...loose.map(card)) : el('div',{class:'muted small dmfoldempty',text:'Drop an encounter here to take it out of its folder'})), null) : null,
+        ...folders.map(section)));
+  },
+  // a new encounter left without anything in it (nothing added, not renamed) is not kept once it is closed,
+  // nor the folder made for it, if it is still empty
+  encDropBlank(c){
+    for(const e of [...(c.encounters||[])]){
+      if(e.fresh==null || this.enc===e.id && this.section==='encounters') continue;      // (still open)
+      const blank=!e.threats.length && !e.notes && !e.extraXP && !e.party && !e.run && e.name===e.fresh;
+      if(!blank){ delete e.fresh; continue; }
+      c.encounters=c.encounters.filter(x=>x!==e); if(this.enc===e.id) this.enc=null;
+      for(const x of this.advScenes(c)) if(x.enc===e.id) delete x.enc;
+      const f=(c.encFolders||[]).find(x=>x.id===e.folder);
+      if(f?.fresh && !c.encounters.some(x=>x.folder===f.id)) c.encFolders=c.encFolders.filter(x=>x!==f);
+      this.advQuiet(c);
+    }
+    for(const f of c.encFolders||[]) if(f.fresh && c.encounters.some(x=>x.folder===f.id && x.fresh==null)) delete f.fresh;
+  },
+  // the browser's "In This Campaign" group: it folds away (and stays so, for each kind), and opens by itself while searching
+  mineGroup(rows, n, searching, key){
+    const shut=(this.mineShut ||= {}), open=searching || !shut[key];
+    const box=el('div',{class:'dmbmine',hidden:!open}, ...(rows.length ? rows : [el('p',{class:'muted small',text:'None match.'})]));
+    const head=el('button',{type:'button',class:'dmbgrp dmbfold','aria-expanded':String(open),title:searching?'':'Click to fold or open',
+      onclick:()=>{ if(searching) return; shut[key]=!shut[key]; box.hidden=shut[key]; head.setAttribute('aria-expanded',String(!shut[key])); arrow.textContent=shut[key]?'▸':'▾'; }});
+    const arrow=el('span',{class:'dmbarrow',text:open?'▾':'▸'});
+    head.append(arrow, ' In This Campaign', el('span',{class:'dmbcount',text:' '+n}));
+    return [head, box];
+  },
+  // the folders of the Encounters page: [{id, name, scene (a scene of the Adventure it belongs to), open}]
+  encFolders(c){ return (c.encFolders ||= []); },
+  // a folder of a scene is named like it; renaming either renames both
+  encFolderName(c,f){ const sc=this.advScene(c,f.scene); if(sc && f.name!==sc.name) f.name=sc.name; return f.name; },
+  encFolderRename(c,f,v){ f.name=v; const sc=this.advScene(c,f.scene); if(sc) sc.name=v; this.changed(); },
+  // the folder of an Adventure scene's encounters: that of the scene on the main board it is in (made if missing)
+  encFolderFor(c,sceneId){
+    const top=this.advPath(c,sceneId)[0]; if(!top) return null;
+    let f=this.encFolders(c).find(x=>x.scene===top.id);
+    if(!f){ f={id:Play.id(), name:top.name, scene:top.id, fresh:true}; c.encFolders.push(f); }
+    return f;
   },
 
   /* ---------- one encounter ---------- */
@@ -513,7 +607,7 @@ Object.assign(Camp,{
     const extra=num(+e.extraXP||0,v=>{ e.extraXP=v; },'Additional XP',0,999999);
     const notes=el('textarea',{class:'dmnotes',rows:6,placeholder:'Setup, tactics, read-aloud text…',onchange:()=>{ e.notes=notes.value; this.changed(); }}); notes.value=e.notes||'';
     const left=el('div',{class:'dmencmain'},
-      el('div',{class:'dmencbar'}, el('button',{type:'button',class:'btn small',text:'← Encounters',onclick:()=>{ this.enc=null; this.render(); }}), name, el('span',{class:'grow'}),
+      el('div',{class:'dmencbar'}, this.encBackBtn(), name, el('span',{class:'grow'}),
         el('button',{type:'button',class:'btn small',text:'Information',title:'Quick reference for the party\'s level: skill DCs and monster damage',onclick:()=>this.infoWindow(P.level)}),
         e.threats.length ? el('button',{type:'button',class:'btn primary',text:'Start encounter',onclick:()=>{ this.startScreen=e.id; this.render(); }}) : null),
       bands,
@@ -603,13 +697,13 @@ Object.assign(Camp,{
       // the campaign's own copies of this kind, first (search words apply; the filters are for the library)
       const kind=terr?'trap':B.tab, all=Object.values(this.entries()).filter(cp=>cp.cat===kind && (kind!=='trap' || !!(cp.terrain ?? /terrain/i.test(info[cp.src]?.kind||''))===terr));
       const mine=all.filter(cp=>!words.length || wordsIn(words, searchNorm(cp.name))).sort((a,b)=>a.name.localeCompare(b.name));
-      const mineRows=mine.map(cp=>{ const x=info[cp.src]||{}, role=mon ? (x.roles||[]).join(', ') : (x.kind||cp.role||''), lv=cp.level ?? (lib[kind]?.rows.find(r=>r[0]===cp.src)?.[iL]||'');
+      const mineRows=mine.map(cp=>{ const x=info[cp.src]||{}, role=cp.custom ? cp.role : mon ? (x.roles||[]).join(', ') : (x.kind||cp.role||''), lv=cp.level ?? (lib[kind]?.rows.find(r=>r[0]===cp.src)?.[iL]||'');
         const grp=cp.group||x.group||'Standard';
         return el('div',{class:'dmbrow',title:'Click for the stat block; right-click for more',onclick:()=>this.statBlock({cat:kind, ref:cp.id, name:cp.name}),oncontextmenu:ev=>this.entryMenu(ev,kind,cp)},
           el('span',{class:'dmbname',text:cp.name}),
           el('span',{class:'muted small',text:(terr ? 'Terrain' : `Level ${lv} ${grp!=='Standard'?grp+' ':''}${role}`.trim())+(cp.newMath?' · newer math':'')}),
           el('button',{type:'button',class:'btn small',text:'+',title:'Add this campaign copy to the encounter',onclick:ev=>{ ev.stopPropagation(); this.addCopy(e,cp); }})); });
-      const head=all.length ? [el('div',{class:'dmbgrp',text:'This campaign'}), ...(mineRows.length ? mineRows : [el('p',{class:'muted small',text:'None match.'})]), el('div',{class:'dmbgrp',text:'Library'})] : [];
+      const head=all.length ? [...this.mineGroup(mineRows, mine.length, !!words.length, kind+(terr?'-terrain':'')), el('div',{class:'dmbgrp',text:'Library'})] : [];
       list.replaceChildren(...head, ...out.map(r=>{
         const x=info[r[0]], role=mon ? x.roles.join(', ') : x.kind, bk=seen[nl(r)]>1 && iS>=0 ? bookName(String(r[iS]).split(',')[0].trim()) : '';
         const cat=terr?'trap':B.tab;
@@ -646,14 +740,15 @@ Object.assign(Camp,{
     const libCopy=()=>{ const x=this.copyEntry(cat,r[0],name); if(x){ delete x.auto; if(x.level===undefined) this.threatOf(cat,r,null,x); } return x; };
     m=cp ? el('div',{class:'dmmenu',role:'menu'},
         item('Show stat block',()=>this.statBlock({cat, ref:cp.id, name:cp.name})),
-        item('Edit…',null,later),
-        item('Make a copy',()=>{ const x=JSON.parse(JSON.stringify(cp)); x.id='cp-'+Play.id(); x.name+=' (copy)'; delete x.auto; x.added=Date.now(); this.entries(c)[x.id]=x; this.changed(); }),
+        item('Edit…',cat==='monster' ? ()=>this.monOpen(c,{cp, back:this.enc?{enc:this.enc}:null}) : null, cat==='monster' ? '' : later),
+        item('Make a copy',()=>{ const x=JSON.parse(JSON.stringify(cp)); x.id='cp-'+Play.id(); x.name+=' (copy)'; delete x.auto; x.added=Date.now();
+          if(x.custom){ x.custom.name=x.name; x.html=MonBuild.html(x.custom); } this.entries(c)[x.id]=x; this.changed(); }),
         item('Export to a file…',()=>this.entryExport([cp])),
         el('hr'),
         item('Delete…',()=>this.entryDelete(c,cp)))
       : el('div',{class:'dmmenu',role:'menu'},
         item('Show stat block',()=>this.statBlock({cat, ref:r[0], name})),
-        item('Edit a copy…',null,later),
+        item('Edit a copy…',cat==='monster' ? ()=>this.monOpen(c,{src:r[0]}) : null, cat==='monster' ? '' : later),
         item('Copy into this campaign',()=>{ libCopy(); this.changed(); }),
         item('Export to a file…',()=>{ const html=S.newMath ? this.mathHtml(cat,r[0],true) : lib[cat]?.data?.[r[0]];
           const t=this.threatOf.call({copyEntry:()=>null, groupOf:this.groupOf.bind(this)}, cat, r);
@@ -688,7 +783,7 @@ Object.assign(Camp,{
   addCopy(e,cp){
     const same=e.threats.find(t=>t.ref===cp.id && !t.adj);
     if(same) same.count++;
-    else{ const r=lib[cp.cat]?.rows.find(r=>r[0]===cp.src);
+    else{ const r=!cp.custom && lib[cp.cat]?.rows.find(r=>r[0]===cp.src);      // (a custom monster: its own level, role and group)
       e.threats.push(r ? this.threatOf(cp.cat,r,null,cp) : {id:Play.id(), cat:cp.cat, ref:cp.id, src:cp.src, name:cp.name, level:cp.level||1, role:cp.role||'', group:cp.group||'Standard', xp:cp.xp||0, count:1, adj:0, terrain:!!cp.terrain}); }
     this.changed();
   },
@@ -714,8 +809,10 @@ Object.assign(Camp,{
     else if(t.cat==='trap') m=el('div',{class:'dmmenu',role:'menu'}, item('Show stat block',()=>this.statBlock(t)), item('Edit…',null,'Coming with the editor'), el('hr'), remove);
     else m=el('div',{class:'dmmenu',role:'menu'},
       item('Show stat block',()=>this.statBlock(t)),
-      item('Edit in the creature builder…',null,'Coming with the creature builder: change its level and numbers there'),
-      item('Apply a theme…',null,'Coming later'), item('Apply a template…',null,'Coming later'),
+      item('Edit…',()=>{ const c=this.camp(), cp=this.entry(t.ref); this.monOpen(c, cp ? {cp, back:{enc:e.id}} : {src:t.src||t.ref, back:{enc:e.id}}); }),
+      ...(cpT=>[
+        item('Apply a theme…'+(cpT?.custom?.themes?.length?' (has one)':''),()=>this.monApplyTo(this.camp(),e,t,'theme')),
+        item('Apply a template…'+(cpT?.custom?.templates?.length?' (has one)':''),()=>this.monApplyTo(this.camp(),e,t,'template'), t.group==='Minion'?'A minion takes no template':'')])(this.entry(t.ref)),
       el('hr'), remove);
     m.style.left=Math.min(ev.clientX,innerWidth-260)+'px'; m.style.top=Math.min(ev.clientY,innerHeight-220)+'px';
     document.body.append(m);

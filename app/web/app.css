@@ -1039,9 +1039,9 @@ tr[draggable=true]{cursor:grab}
 .quarryhint{color:var(--accent)}
 .qcell{white-space:nowrap}
 .dmcamp .dmcampname{width:100%;box-sizing:border-box}
-.dmmanual{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.dmmanual{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 10px}
 .dmmf{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted)}
-.dmmf input{font:inherit;font-size:14px;color:var(--ink);min-width:0}
+.dmmf input{font:inherit;font-size:14px;color:var(--ink);min-width:0;width:100%;box-sizing:border-box}
 /* encounters */
 .dmpage.wide{padding:0;overflow:hidden;display:flex}
 .dmencgrid{flex:1;min-height:0;display:grid;grid-template-columns:1fr 380px}
@@ -1165,7 +1165,6 @@ button.tiny:hover{border-color:var(--accent)}
 .dmcondhero{display:flex;flex-direction:column;gap:4px}
 .dmencgrid.wideside{grid-template-columns:minmax(0,1fr) 540px}
 .dmcpanel .entry{overflow-x:hidden}
-.dmcpanel .entry h1.monster{flex-wrap:wrap}
 .logrow.turn .logtext{font-weight:600}
 /* the combat tracker: a monster's rolls */
 .dmtgts{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0;margin-bottom:6px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -1276,47 +1275,154 @@ button.tiny:hover{border-color:var(--accent)}
 .scfind{max-height:260px;overflow:auto}
 
 
-/* ---------- the adventure: boards of cards ---------- */
+/* ---------- the adventure: scenes laid out as a tree, a scene's panel beside it ---------- */
 .advpath{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px}
 .advcrumb{font:inherit;padding:3px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
 .advcrumb.on{background:var(--sel);font-weight:700}
-.advtools{flex-wrap:wrap;margin-bottom:10px}
-.advwrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--bg);max-height:calc(100vh - 260px)}
-.advboard{position:relative;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:20px 20px}
-.advlinks{position:absolute;left:0;top:0;pointer-events:none}
-.advlinks line{stroke:var(--accent);stroke-width:2}
-.advlinks marker path{fill:var(--accent)}
-.advlinks line.advhit{stroke:transparent;stroke-width:12;pointer-events:stroke;cursor:pointer}
-.advlinks line.advhit:hover{stroke:rgba(196,80,106,.25)}
-.advlinks line.advdraft{stroke-dasharray:6 4}
-.advcard{position:absolute;box-sizing:border-box;width:210px;height:118px;padding:8px 10px;border:1px solid var(--line);border-left:6px solid var(--muted);
-  border-radius:10px;background:var(--panel);box-shadow:0 2px 6px rgba(0,0,0,.15);cursor:grab;user-select:none;overflow:hidden;display:flex;flex-direction:column;gap:3px}
-.advcard.dragging{cursor:grabbing;box-shadow:0 8px 20px rgba(0,0,0,.3);z-index:5;opacity:.9}
-.advcard.advover{outline:3px solid var(--accent);outline-offset:2px}
 .advcrumb.advover{outline:3px solid var(--accent)}
-.advcard.done{opacity:.6}
-.advcard.done .advname{text-decoration:line-through}
-.advcard.gone{border-style:dashed}
-.advcard.k-folder{border-left-color:#c79a3a}
-.advcard.k-note{border-left-color:#5a7fa8}
-.advcard.k-picture{border-left-color:#6c9a5b}
-.advcard.k-encounter{border-left-color:var(--accent)}
-.advcard.k-challenge{border-left-color:var(--wine-line)}
-.advtop{display:flex;align-items:center;gap:6px}
-.advkind{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
-.advname{font-size:14px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.advnamein{font:inherit;font-weight:700;width:100%;box-sizing:border-box}
-.advsub{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.advthumb{width:100%;height:46px;object-fit:cover;border-radius:6px}
-.advhandle{position:absolute;right:4px;bottom:2px;font-size:16px;color:var(--muted);cursor:crosshair;padding:0 4px}
+.advtools{flex-wrap:wrap;margin-bottom:10px;align-items:center}
+.advnote{margin:0 0 10px}
+.advmain{display:flex;gap:12px;align-items:flex-start}
+.advwrap{flex:1;min-width:0;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--bg);height:60vh;
+  background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:20px 20px;background-attachment:local}
+.advboard{position:relative;min-width:100%;min-height:100%;box-sizing:border-box;padding:36px;display:flex;justify-content:center;align-items:flex-start}
+.advinner{position:relative;flex:none}
+.advlinks{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.advlinks path{fill:none;stroke:var(--accent);stroke-width:2;opacity:.75}
+.advlinks path.on{stroke-width:3;opacity:1}
+.advlinks marker path{fill:var(--accent);stroke:none;opacity:1}
+.advlinks path.advhit{stroke:transparent;stroke-width:12;pointer-events:stroke;cursor:pointer;opacity:1}
+.advlinks path.advhit:hover{stroke:rgba(196,80,106,.25)}
+.advlinks line.advdraft{stroke:var(--accent);stroke-width:2;stroke-dasharray:6 4}
+.advcard{position:absolute;box-sizing:border-box;width:210px;height:112px;padding:8px 10px 6px;border:1px solid var(--line);border-top:5px solid #5f9a57;
+  border-radius:10px;background:var(--panel);cursor:pointer;overflow:hidden;user-select:none;touch-action:none;display:flex;flex-direction:column;gap:2px}
+.advcard.sel{outline:3px solid var(--accent);outline-offset:1px}
+.advcard.dragging{cursor:grabbing;box-shadow:0 8px 20px rgba(0,0,0,.3);z-index:5;opacity:.9}
+.advcard.advover-into{outline:3px solid var(--accent);outline-offset:2px;background:var(--sel)}
+.advcard.advover-link{box-shadow:0 6px 0 -1px var(--accent)}
+.advcard.s-done{border-top-color:var(--muted);color:var(--muted);filter:grayscale(1);opacity:.75}
+.advcard.s-done .advname{color:var(--muted)}
+.advcard.s-skipped{opacity:.55;border-top-color:var(--muted)}
+.advcard.s-skipped .advname{text-decoration:line-through}
+.advtop{display:flex;align-items:flex-start;gap:6px}
+.advname{flex:1;font-size:14px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.advstate{font-size:11px;padding:0 6px;border-radius:6px;background:var(--sel);white-space:nowrap}
+.advline{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
+.advline.l-enc{color:var(--ink)}
+.advhandle{position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font-size:15px;line-height:1;color:var(--muted);cursor:crosshair;padding:0 10px 2px}
 .advhandle:hover{color:var(--accent)}
-.advwin{display:flex;flex-direction:column;gap:10px;min-width:min(640px,80vw)}
-.advwin textarea{font:inherit;width:100%;box-sizing:border-box}
-.advprev{border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-height:240px;overflow:auto}
-.advimg{max-width:100%;max-height:60vh;object-fit:contain}
+.advpanel{width:330px;flex:none;box-sizing:border-box;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.advphead{display:flex;gap:6px;align-items:center}
+.advpname{flex:1;font:inherit;font-weight:700;font-size:16px;min-width:0}
+.advstates{display:flex;gap:4px}
+.advstates .btn.on{background:var(--sel);font-weight:700}
+.advsec{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.advsech{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.advsec textarea{font:inherit;width:100%;box-sizing:border-box}
+.advread{max-height:260px;overflow:auto}
+.advwho{color:var(--muted)}
+.advencnew{flex-wrap:wrap}
+.advptitle{font-size:16px;user-select:none}
+.advsec p{margin:0 0 6px}
+.advloot{display:flex;gap:6px;align-items:center}
+.advqty{width:46px}
+.advcoins{gap:10px}
+.advcoin{width:64px}
+.advfound{display:flex;flex-direction:column;max-height:200px;overflow:auto}
+.advfoundrow{display:flex;gap:6px;padding:3px 6px;border-radius:6px;cursor:pointer}
+.advfoundrow:hover{background:var(--sel)}
 .advpick .dmblist{max-height:60vh;overflow:auto;min-width:420px}
 .dmencwhere{color:var(--muted)}
 
 /* a feature still being built (the Campaign tab) */
 .betatag{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;background:var(--wine,#6b2a3d);color:#fff;font-size:.68em;font-weight:700;letter-spacing:.04em;text-transform:uppercase;vertical-align:middle;line-height:1.5}
 .vsurgeadj{min-width:22px;padding:0 5px}
+
+/* the Adventure fills the page to the bottom */
+.dmpage:has(> .advpage){padding-bottom:14px}
+/* the Encounters page: folders of encounters, one under another */
+.dmencsearch{margin-left:16px;min-width:220px}
+.dmfolds{display:flex;flex-direction:column;gap:14px}
+.dmfoldsec{border-radius:10px;padding:2px}
+.dmfoldsec.dmdropover{outline:2px dashed var(--accent);outline-offset:2px;background:var(--sel)}
+.dmfold{display:flex;align-items:center;gap:6px;padding:6px 10px;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer;user-select:none}
+.dmfold:not(.open){margin-bottom:0}
+.dmfoldarrow{width:14px;color:var(--muted)}
+.dmfoldin{font:inherit;font-weight:700}
+.dmfoldempty{padding:6px 12px}
+.dmloose .dmfoldempty{padding:10px 12px;border:1px dashed var(--line);border-radius:8px}
+.dmpickbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.dmenc.picking{cursor:copy}
+.dmenc.picking:hover{outline:3px solid var(--accent)}
+.dmenc[draggable=true],.dmfold[draggable=true]{user-select:none}
+/* a hero away for a session: left out of encounters, fights and XP */
+.dmhero.away{opacity:.55}
+.dmhero.away .dmheroname b::after{content:" (away)";font-weight:400;color:var(--muted)}
+.dmaway{display:inline-flex;align-items:center;gap:4px;margin-left:10px;cursor:pointer}
+/* the encounter builder's "In This Campaign" group folds away */
+.dmbfold{display:flex;align-items:center;gap:4px;width:100%;background:none;border:none;border-bottom:1px solid var(--line);font-family:inherit;cursor:pointer;text-align:left}
+.dmbfold:hover{background:var(--sel)}
+.dmbarrow{width:12px}
+.dmbcount{font-weight:400;color:var(--muted);text-transform:none}
+/* Custom Monsters: the form, and the stat block beside it */
+.monedit{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,440px);gap:16px;align-items:start}
+.monside{position:sticky;top:0;max-height:calc(100vh - 150px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:10px 14px}
+.monttl{font-size:16px}
+.monsec{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:10px 12px;margin-bottom:12px}
+.monsec h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.monrow{display:flex;flex-wrap:wrap;gap:8px 12px;margin-bottom:8px;align-items:flex-end}
+.monf{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);min-width:0}
+.monf.wide{flex:1 1 260px}
+.monf input,.monf select,.monf textarea{font:inherit;font-size:14px;color:var(--ink)}
+.monf textarea{width:100%;box-sizing:border-box}
+.monf.monck{flex-direction:row;align-items:center;gap:6px;padding-bottom:6px}
+.monnum{width:70px}
+.monhint{font-size:11px;color:var(--accent)}
+.monhint.off{color:var(--muted);opacity:.7}
+.monhint.wide{display:block;margin-top:4px}
+.monxp{font-size:14px;font-weight:700;color:var(--ink);padding:4px 0}
+.monfill{margin-bottom:8px;align-items:center}
+.monpower{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--bg)}
+.monprow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.monpname{flex:1 1 160px;font-weight:700}
+.monkw{flex:1 1 140px}
+.monusex{width:110px}
+.monline{display:flex;gap:6px;align-items:flex-start;margin-bottom:4px}
+.monline select{flex:none;width:130px}
+.monline textarea{flex:1;font:inherit;font-size:14px;min-height:30px;resize:vertical}
+.monpick{max-height:55vh;overflow:auto;min-width:460px}
+@media (max-width:1100px){ .monedit{grid-template-columns:1fr} .monside{position:static;max-height:none} }
+.montip{margin:0 0 8px}
+/* adding a power from the library's monsters */
+.ppick{width:min(760px,78vw);display:flex;flex-direction:column;gap:8px}
+.ppfilters{position:sticky;top:0;background:var(--panel);z-index:1;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.pplist{display:flex;flex-direction:column;gap:6px;max-height:58vh;overflow:auto}
+.pprow{border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;background:var(--bg)}
+.pprow:hover,.pprow:focus{outline:2px solid var(--accent)}
+.pphead{display:flex;gap:4px;align-items:baseline;flex-wrap:wrap}
+.ppline{margin-left:10px}
+/* applying a template or a theme */
+.tpick{width:min(800px,76vw);display:flex;flex-direction:column;gap:8px}
+.tpcols{display:grid;grid-template-columns:230px minmax(0,1fr);gap:12px;height:62vh}
+.tplist{overflow:auto}
+.tplist .dmbrow.on{background:var(--sel);font-weight:700}
+.tpdetail{overflow:auto;display:flex;flex-direction:column;gap:8px}
+.tpprev{border-top:1px solid var(--line);padding-top:6px}
+.tppow{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer}
+.montmpl{flex-wrap:wrap;align-items:center}
+.tplist .dmbrow{grid-template-columns:1fr;gap:0}
+.tplist .dmbrow .dmbname{white-space:normal}
+
+/* a monster's heading, as the books print it: the name, its type under it; level and role on the right, the XP under them */
+.entry h1.monster{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;row-gap:0;align-items:baseline}
+.entry h1.monster > br{display:none}
+.entry h1.monster > .type{grid-column:1;grid-row:2;font-size:13px;font-weight:400}
+.entry h1.monster > .level{grid-column:2;grid-row:1;text-align:right;align-self:baseline}
+.entry h1.monster > .xp{grid-column:2;grid-row:2;text-align:right;font-size:13px;font-weight:400;white-space:nowrap}
+.entry h1.monster > :not(.type):not(.level):not(.xp):not(br){grid-column:1 / -1}
+.monapply{max-width:520px}
+
+/* an editor's top bar (back, save) and its questions (save, discard, keep editing…) stay in view while scrolling */
+.edhead{position:sticky;top:-16px;z-index:3;background:var(--bg);padding:8px 0 6px;display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+.edhead .dmencbar{margin:0}
+.edhead .scask{box-shadow:0 4px 12px rgba(0,0,0,.25)}

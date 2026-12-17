@@ -95,9 +95,11 @@ Power points and other limited uses (Character Sheet)
 
 Campaign (beta)
   The DM's side: a campaign holds the party, encounters (with an XP budget and a combat tracker),
-  skill challenges, traps and terrain, and an Adventure board for arranging them with notes and
-  pictures. Anything added to a campaign becomes the campaign's own copy: edit it freely, the
-  library is never changed. The "newer math" box decides which version a new copy gets. This part
+  skill challenges, traps and terrain, and the Adventure: scenes (each can hold an encounter, notes,
+  loot and scenes of its own) linked into a tree in the order they can happen. Custom Monsters
+  makes a monster with a form that fills in the rules' numbers for its level, role and group, or
+  starts from a library monster or an encounter's monster (Edit… on it). Anything added to a
+  campaign becomes the campaign's own copy: edit it freely, the library is never changed. The "newer math" box decides which version a new copy gets. This part
   is still being built, so things may change between versions.
 
 Play log and dice (Character Sheet)

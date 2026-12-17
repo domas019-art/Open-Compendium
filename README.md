@@ -35,7 +35,9 @@ changed. The tables it uses are in the core library.
 
 **Campaign (beta).** A DM's tracker: the party (from a small file each player exports), encounters with an XP budget
 and a combat tracker (initiative, hit points, conditions, recharges), skill challenges, traps and terrain, and an
-Adventure board for arranging encounters, notes and pictures in folders. Anything added to a campaign becomes the
+Adventure plan made of scenes (each with its encounter, notes, loot, and scenes inside it) laid out
+as a tree. Custom monsters are made with a form that knows the rules' numbers for any level and role, or
+started from a library monster. Anything added to a campaign becomes the
 campaign's own copy, which can be edited without touching the library. Still being built: things may change.
 
 ## Folders
@@ -65,7 +67,8 @@ Each file starts with a comment saying what it does. In short:
 | `campaign.js` | The Campaign tab: campaigns, the party, the browser of library and campaign entries |
 | `combat.js` | Encounters and the combat tracker |
 | `challenge.js` | Skill challenges: the editor and running them |
-| `adventure.js` | The Adventure board: folders of cards (encounters, challenges, notes, pictures) with links |
+| `adventure.js` | The Adventure: scenes (encounter, notes, loot, scenes inside) laid out as a linked tree |
+| `monsterbuild.js` | Custom Monsters: the form, the rules' numbers for a level and role, reading a library monster's stat block, level changes, powers from the library, templates and themes |
 | `importer.js` | Importing the original builder's `.dnd4e` characters |
 | `portraits.js`, `units.js` | Portraits and pictures; imperial or metric measurements |
 

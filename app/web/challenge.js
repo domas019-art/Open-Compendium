@@ -290,7 +290,7 @@ Object.assign(Camp,{
           el('span',{class:'dmbname',text:ch.name}), el('span',{class:'muted small',text:`Level ${L}${ch.partyLevel?' (party)':''}`}), add);
       };
       const mine=this.scAll(c).filter(ok), out=[];
-      if(this.scAll(c).length) out.push(el('div',{class:'dmbgrp',text:'This campaign'}), ...(mine.length ? mine.map(ch=>rowOf(ch,null)) : [el('p',{class:'muted small',text:'None match.'})]));
+      if(this.scAll(c).length) out.push(...this.mineGroup(mine.map(ch=>rowOf(ch,null)), mine.length, !!words.length, 'challenge'));
       // the library (from the books): one list by level, then name, like the other encounter pieces
       const lb=this.scLib().filter(ok).filter(ch=>typeof bookOk!=='function' || bookOk(ch.src||''))
         .map(ch=>[ch,this.scLevelOf(ch,e)]).sort((a,b)=>a[1]-b[1] || a[0].name.localeCompare(b[0].name)).map(x=>x[0]);
@@ -488,10 +488,11 @@ Object.assign(Camp,{
       ask.hidden=!(D.ask && dirty); };
     const del=D.orig ? el('button',{type:'button',class:'btn small',text:'Delete',onclick:()=>{ const x=this.scFind(c,D.orig); if(x) this.scDelete(c,x); }}) : null;
     const form=el('div',{class:'dmencmain scedit'},
-      el('div',{class:'dmencbar'}, el('button',{type:'button',class:'btn small',text:'← Back',onclick:back}),
+      // the bar and its questions (save, discard…) stay at the top while scrolling
+      el('div',{class:'edhead'}, el('div',{class:'dmencbar'}, el('button',{type:'button',class:'btn small',text:'← Back',onclick:back}),
         (()=>{ const i=el('input',{type:'text',class:'dmencname',value:ch.name,'aria-label':'Skill challenge name',oninput:()=>{ if(i.value.trim()){ ch.name=i.value.trim(); soft(); } }}); return i; })(),
         el('span',{class:'grow'}), state, saveBtn, el('button',{type:'button',class:'btn small',text:'Export…',onclick:()=>this.scExport([ch])}), del),
-      ask, choose,
+      ask, choose),
       el('div',{class:'dmmeter scmeta2'},
         el('label',{class:'small'}, el('input',{type:'checkbox',checked:!!ch.partyLevel,onchange:ev=>{ ch.partyLevel=ev.target.checked; this.changed(); }}), ' Level: the party\'s'),
         ch.partyLevel ? null : el('label',{class:'small'}, 'Level ', num(ch,'level','Level',1,40)),

@@ -227,6 +227,10 @@ function applyCore(list){
     eliteDefense:+sp2(mm,'Elite Defenses')||0, soloHp:[+sp2(mm,'Solo Hit Points Base')||0, +sp2(mm,'Solo Hit Points Per Level')||0, +sp2(mm,'Solo Hit Points Multiplier')||0, +sp2(mm,'Solo Hit Points Old Multiplier')||0], preMM2:strs(sp2(mm,'Pre-MM2 Books')), preMM3:strs(sp2(mm,'Pre-MM3 Books')), challengeFailures:+sp2(mm,'Skill Challenge Failures')||0, dc:(()=>{ const n=k=>String(sp2(mm,k)||'').split(',').map(x=>+x.trim()).filter(x=>x>0);
       return {bands:n('DC Old Bands'), y2008:[n('DC 2008 Easy'),n('DC 2008 Moderate'),n('DC 2008 Hard')], y2009:[n('DC 2009 Easy'),n('DC 2009 Moderate'),n('DC 2009 Hard')], now:[n('DC Easy'),n('DC Moderate'),n('DC Hard')]}; })()
   } : null;
+  // making a monster: hit points by role and group, attack bonuses, saves and action points (the custom monster builder)
+  const mb=list.find(o=>o.id==='ID_OCC_MONSTER_BUILD'), pairs=s=>Object.fromEntries(strs(s).map(x=>{ const m=/^(.*?)\s+(-?[\d.]+)$/.exec(x); return m?[m[1],+m[2]]:[x,0]; }));
+  MONSTER_BUILD = mb ? {hp:pairs(sp2(mb,'Hit Points')), groupHp:pairs(sp2(mb,'Group Hit Points')), vsAC:+sp2(mb,'Attack vs AC')||0, vsOther:+sp2(mb,'Attack vs Other Defenses')||0,
+    saves:pairs(sp2(mb,'Saving Throws')), ap:pairs(sp2(mb,'Action Points'))} : null;
   if(typeof MonsterMath!=='undefined') MonsterMath.reset();
   const ml=typeof document!=='undefined' && document.getElementById('mathLbl'); if(ml) ml.hidden=!MONSTER_MATH;   // no switch without the rules
   RESOURCE_POOLS=of('Resource Pool').map(o=>{
@@ -737,7 +741,8 @@ function itemSlots(it){
   const slot=sp(e,'Item Slot').toLowerCase(), mt=sp(magic,'Magic Item Type');
   // a holy symbol or ki focus, magic or not; a superior one too (an astral symbol: its group says it)
   if(/ki focus/.test(slot) || /^(Holy Symbol|Ki Focus)$/.test(mt) || /holy symbol|ki focus/i.test(e.name) && e.type!=='Magic Item'
-     || base?.type==='Superior Implement' && /^(holy symbol|ki focus)$/i.test(sp(base,'Group'))) return ['symbol1','symbol2'];
+     || base?.type==='Superior Implement' && /^(holy symbol|ki focus)$/i.test(sp(base,'Group'))
+     || /^(holy symbol|ki focus)$/i.test(sp(magic,'_ImplementEquiv')) && !IMPLEMENT_TYPES.test(mt)) return ['symbol1','symbol2'];   // an artifact that is one (Seal of the Lawbringer), not a staff that also counts as one
   if(/primordial shard/.test(slot)) return ['symbol1','symbol2'];
   if(/off-hand/.test(slot) || IMPLEMENT_TYPES.test(mt) || e.type==='Superior Implement') return ['main','off'];
   if(/^neck/.test(slot)) return ['neck']; if(/^head and neck/.test(slot)) return ['head','neck']; if(/^head/.test(slot)) return ['head'];
@@ -754,8 +759,9 @@ function baseKind(m){
   if(!m || m.type!=='Magic Item') return '';
   const t=sp(m,'Magic Item Type');
   // artifacts that are a weapon or armor (Soul Sword: a greatsword) are made from that item too
-  if((t==='Armor'||t==='Artifact') && sp(m,'Armor')) return 'Armor';
-  if((t==='Weapon'||t==='Artifact') && sp(m,'Weapon')) return 'Weapon';
+  // (and intelligent items: Shivli is a spear, Khazid'hea a longsword)
+  if((t==='Armor'||t==='Artifact'||t==='Intelligent Item') && sp(m,'Armor')) return 'Armor';
+  if((t==='Weapon'||t==='Artifact'||t==='Intelligent Item') && sp(m,'Weapon')) return 'Weapon';
   return '';
 }
 // superior armor (Drakescale, Elderhide...) needs at least a +2 or better enchantment
@@ -763,19 +769,31 @@ function minEnhancement(b){
   const v=sp(b,'Minimum Enhancement Bonus') || (/Minimum Enhancement (?:Value|Bonus):\s*\+?(\d+)/i.exec(sp(b,'Full Text'))||[])[1] || '';
   return +String(v).replace(/[^\d]/g,'')||0;
 }
-function enhancementOf(m){ const x=/\+(\d+)\s*$/.exec(m.name); return x ? +x[1] : Math.ceil((+sp(m,'Level')||1)/5); }
+// an item's enhancement: "+3" at the end of its name, else its Enhancement line ("+4 AC" on an artifact), else from its level
+function enhancementOf(m){ const x=/\+(\d+)\s*$/.exec(m.name) || /^\s*\+(\d+)/.exec(sp(m,'Enhancement')); return x ? +x[1] : Math.ceil((+sp(m,'Level')||1)/5); }
 function baseFits(m,b){
   const kind=baseKind(m); if(!kind || b.type!==kind) return false;
   const min=minEnhancement(b); if(min && enhancementOf(m)<min) return false;
   const want=sp(m,kind).toLowerCase().replace(/\(.*?\)/g,'').split(/,|\bor\b/).map(x=>x.trim()).filter(Boolean);
   if(kind==='Armor'){
     const shield=/shield/i.test(sp(b,'Armor Type')), cat=sp(b,'Armor Category').toLowerCase();
-    return want.some(w=> w==='any' ? !shield : /shield/.test(w) ? shield && (w==='any shield' || cat.startsWith(w.replace(/s$/,''))) : !shield && cat===w);
+    // by category (Chain, Leather) or by the armor's own name (Chainmail, Leather Armor, Warplate Armor)
+    return want.some(w=> w==='any' ? !shield : /shield/.test(w) ? shield && (w==='any shield' || cat.startsWith(w.replace(/s$/,''))) : !shield && (cat===w || b.name.toLowerCase()===w));
   }
   const grp=sp(b,'Group').toLowerCase(), cat=sp(b,'Weapon Category').toLowerCase(), props=sp(b,'Properties').toLowerCase(), nm=b.name.toLowerCase();
   if(/ammunition/i.test(sp(b,'Weapon Category')+grp) || /improvised/.test(cat)) return false;
-  return want.some(w=> w==='any' || (w==='any melee' && /melee/.test(cat)) || (w==='any ranged' && /ranged/.test(cat)) || (w==='any thrown' && /thrown/.test(props))
-    || grp.split(/,\s*/).includes(w) || grp.split(/,\s*/).includes(w.replace(/s$/,'')) || nm===w || nm===w.replace(/s$/,''));
+  // a general description ("any one-handed melee", "one-handed melee weapon", "any melee except reach weapons"): every part must fit
+  const general=w=>{
+    if(!/^(any\b|one-handed\b|two-handed\b|(melee|ranged) weapons?$)/.test(w)) return null;
+    const two=/two/i.test(sp(b,'Hands Required')+sp(b,'Item Slot'));
+    if(/\bone-handed\b/.test(w) && two) return false;
+    if(/\btwo-handed\b/.test(w) && !two) return false;
+    if(/\bmelee\b/.test(w) && !/melee/.test(cat)) return false;
+    if(/\branged\b/.test(w) && !/ranged/.test(cat)) return false;
+    if(/\bthrown\b/.test(w) && !/thrown/.test(props)) return false;
+    if(/except reach/.test(w) && /reach/.test(props)) return false;
+    return true; };
+  return want.some(w=> general(w) ?? (grp.split(/,\s*/).includes(w) || grp.split(/,\s*/).includes(w.replace(/s$/,'')) || nm===w || nm===w.replace(/s$/,'')));
 }
 // price in copper pieces
 function itemCost(e){

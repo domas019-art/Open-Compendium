@@ -95,6 +95,20 @@
     <specific name="Pre-MM2 Books">MM, DMG, H1, H2, H3, P1, P2, FRCG, FRPG, AV, MotP, Draco: Chromatic, Open Grave, PHB2, DD, Into the Shadowhaunt, Treasure of Talon Pass, Dun155, Dun156, Dun157, Dun158, Dun159, Dun160, Dun161, Dun162, Dun163, Dun164, Dun165, Dra364, Dra365, Dra366, Dra367, Dra368, Dra369, Dra370, Dra371, Dra372, Dra373, Dra374, DDN 2008-06, DDN 2008-07, DDN 2008-08, DDN 2008-09, DDN 2008-10, DDN 2008-11, DDN 2008-12, DDN 2009-01, DDN 2009-02, DDN 2009-03, DDN 2009-04</specific>
     Brutes and encounter or recharge attacks deal more (x1.25); minions deal half of one-target damage. An older attack that dealt less than its kind (usually for an effect) keeps that cut, at most Effect Floor. Elites and solos from books before Monster Manual 2 (May 2009) lose the old +2 on the defenses that have it (2 or more above the Dungeon Master's Guide value for their role: AC level + Base AC, other defenses level + Base Other Defenses), and every solo built with the old x5 hit points (Solo Hit Points Old Multiplier times Base + Per Level x level + Constitution score, or more) gets the newer x4 (Solo Hit Points Multiplier), the standard the 2012 rules update uses when it corrects older solos.
   </RulesElement>
+  <RulesElement name="Monster Builder Rules" type="Core Table" internal-id="ID_OCC_MONSTER_BUILD" source="Open Compendium Core">
+    <specific name="Hit Points">Skirmisher 8, Brute 10, Soldier 8, Lurker 6, Controller 8, Artillery 6</specific>
+    <specific name="Group Hit Points">Standard 1, Elite 2, Solo 4</specific>
+    <specific name="Attack vs AC">5</specific>
+    <specific name="Attack vs Other Defenses">3</specific>
+    <specific name="Saving Throws">Elite 2, Solo 5</specific>
+    <specific name="Action Points">Elite 1, Solo 2</specific>
+    Making a monster (Dungeon Master's Guide, page 184; Monster Manual 3 and the Dungeon Master's Kit): hit points are
+    the role's number x (level + 1) + the Constitution score, x the group's multiplier (a minion has 1). AC is
+    level + Base AC of Monster Math Rules, the other defenses level + Base Other Defenses. Attacks are level + Attack vs AC
+    against AC and level + Attack vs Other Defenses against the others. Initiative is the Dexterity modifier + half
+    the level, Perception the Wisdom modifier + half the level. Damage is the Monster Damage table. Elites and solos get
+    the saving throw bonus and action points shown.
+  </RulesElement>
   <!-- Basic attacks everyone has -->
   <RulesElement name="Charge" type="Power" internal-id="ID_OCC_CHARGE" source="Open Compendium Core">
     <specific name="Power Usage">At-Will</specific>

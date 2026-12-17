@@ -19,6 +19,7 @@
    Traps and hazards (trap): damage as for monsters (older layout, books before Monster Manual 3); DCs by the newer
    table (dcPlan: whichever older table the entry was written with). */
 let MONSTER_MATH=null;   // from the core library
+let MONSTER_BUILD=null;  // making a monster (the custom monster builder): from the core library
 
 const MonsterMath={
   _cache:new Map(),

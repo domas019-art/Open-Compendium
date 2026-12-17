@@ -56,7 +56,7 @@ Object.assign(Camp,{
   draftFor(c,e){
     const d=(this._draft ||= {})[e.id]; if(d) return d;
     const list=[];
-    for(const h of c.party){ const k=h.card||{}, cur=h.cur||{};
+    for(const h of this.active(c)){ const k=h.card||{}, cur=h.cur||{};
       list.push({id:Play.id(), kind:'hero', heroId:h.id, name:k.name, side:'party', init:null, initBonus:k.init||0, max:k.hp||0, hp:cur.hp??k.hp??0, temp:cur.temp||0,
         defs:k.defs, conds:[], deathFails:0, wave:1, joined:true}); }
     for(const t of e.threats){
@@ -437,13 +437,13 @@ Object.assign(Camp,{
   endWindow(c,e){
     // a skill challenge gives its XP only when the heroes won it
     const chs=e.threats.filter(t=>t.cat==='challenge').map(t=>{ const ch=this.scFind(c,t.ref), S=e.run.sc?.[t.id]; return {name:ch?.name||t.name, xp:this.threatXP(t,e), won:S?.done==='success', done:S?.done}; });
-    const st0=this.encStats(e), st={...st0, total:st0.total-chs.filter(x=>!x.won).reduce((a,x)=>a+x.xp,0)}, allies=st0.allyN||0, n=(c.party.length||1)+allies, each=Math.floor(st.total/n);
+    const st0=this.encStats(e), st={...st0, total:st0.total-chs.filter(x=>!x.won).reduce((a,x)=>a+x.xp,0)}, allies=st0.allyN||0, n=(this.active(c).length||1)+allies, each=Math.floor(st.total/n);
     const finish=award=>{
       d.close();
       for(const x of e.run.list) if(x.kind==='hero'){ const h=this.hero(x.heroId); if(h) h.cur={hp:x.hp, temp:0}; }
       (c.logs ||= []).push({id:Play.id(), enc:e.id, name:e.name, kind:'combat', started:e.run.started, ended:Date.now(), rounds:e.run.round, xp:award?st.total:0,
         log:e.run.log.map(l=>({t:l.t, round:l.round, text:l.text, mark:l.mark}))});
-      if(award && c.party.length) this.awardXP(st.total,true,allies);
+      if(award && this.active(c).length) this.awardXP(st.total,true,allies);
       delete e.run; this.selC=null; this.changed();
     };
     const box=el('div',{class:'dmdmg'},
@@ -461,7 +461,7 @@ Object.assign(Camp,{
     const R=e.run, ord=this.order(e), cur=R.cur; this._logFor=e;
     const chs=e.threats.filter(t=>t.cat==='challenge'), selSC=String(this.selC||'').startsWith('sc:') && chs.find(t=>'sc:'+t.id===this.selC);
     if(!selSC && (!this.selC || !this.cbt(e,this.selC))) this.selC=cur || (chs[0] ? 'sc:'+chs[0].id : null);
-    const st=this.encStats(e), n=(c.party.length||1)+(st.allyN||0);
+    const st=this.encStats(e), n=(this.active(c).length||1)+(st.allyN||0);
     const hpTxt=x=>x.max ? `${x.hp} / ${x.max}` : '—';
     const row=x=>{
       const bloodied=x.max && x.hp<=x.max/2 && x.hp>0, down=x.kind==='hero' && x.hp<=0;
@@ -521,7 +521,7 @@ Object.assign(Camp,{
     }).filter(Boolean);
     const sel=this.cbt(e,this.selC);
     const main=el('div',{class:'dmencmain'},
-      el('div',{class:'dmencbar'}, el('button',{type:'button',class:'btn small',text:'← Encounters',title:'The fight is kept: come back to continue it',onclick:()=>{ this.enc=null; this.render(); }}),
+      el('div',{class:'dmencbar'}, this.encBackBtn('The fight is kept: come back to continue it'),
         el('h2',{class:'dmtitle',text:e.name}), el('span',{class:'dmround',text:'Round '+R.round}), el('span',{class:'grow'}),
         el('button',{type:'button',class:'btn small',text:'Information',onclick:()=>this.infoWindow(this.encParty(e).level)}),
         el('button',{type:'button',class:'btn small',text:'End encounter',onclick:()=>this.endWindow(c,e)})),
